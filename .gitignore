@@ -42,3 +42,6 @@ exiftool-*.zip
 # Guías personales de estudio (no se suben)
 /guia-personal/
 /GUIA_OFFLINE_MANANA.md
+
+# Página de Doxygen: se genera con "doxygen Doxyfile", no se sube
+/docs/doxygen/

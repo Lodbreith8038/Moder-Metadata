@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>EditorMetadatos.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.edicion</a> &gt; <span class="el_source">EditorMetadatos.java</span></div><h1>EditorMetadatos.java</h1><pre class="source lang-java linenums">package org.proyecto.edicion;
+
+import org.proyecto.analisis.Metadato;
+import org.proyecto.analisis.RegistroAnalizadores;
+import org.proyecto.analisis.ResultadoAnalisis;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Crea una copia del archivo con los rastros de IA cambiados por caracteres aleatorios.
+ * El original nunca se toca.
+ *
+ * Truco: cada texto se cambia por otro DEL MISMO LARGO. Así nada se mueve de sitio dentro
+ * del archivo y no hace falta reconstruir su formato. Solo PNG necesita un paso más
+ * (recalcular la suma de control CRC de cada bloque) y Office se reescribe porque sus
+ * datos van comprimidos dentro de un ZIP.
+ *
+ * Si algo no se puede cambiar con seguridad, no se intenta: se lanza una IOException
+ * explicando por qué, y no queda ninguna copia a medias.
+ */
+public final class EditorMetadatos {
+
+    private static final long MAXIMO_BYTES = 150L * 1024 * 1024;   // se carga entero en memoria
+    private static final String LETRAS = &quot;ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789&quot;;
+<span class="fc" id="L44">    private static final SecureRandom AZAR = new SecureRandom();</span>
+    // Codificaciones en las que puede estar guardado un texto dentro del archivo
+<span class="fc" id="L46">    private static final List&lt;Charset&gt; CODIFICACIONES = List.of(</span>
+            StandardCharsets.UTF_8, StandardCharsets.ISO_8859_1, StandardCharsets.UTF_16BE, StandardCharsets.UTF_16LE);
+
+    /** Una zona del archivo donde se permite cambiar bytes: [inicio, fin). */
+<span class="fc" id="L50">    private record Zona(int inicio, int fin) {</span>
+    }
+
+    private EditorMetadatos() {
+    }
+
+    /**
+     * @return la copia creada (por ejemplo foto_sin_ia.png, junto al original)
+     * @throws IOException con un mensaje para la persona si no se puede hacer sin riesgo
+     */
+    public static File quitarRastrosDeIA(ResultadoAnalisis r) throws IOException {
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">        if (r.tieneError()) throw new IOException(&quot;No se puede modificar: el archivo está dañado (&quot; + r.error() + &quot;)&quot;);</span>
+<span class="fc" id="L62">        List&lt;Metadato&gt; sospechosos = r.veredicto().sospechosos();</span>
+<span class="fc bfc" id="L63" title="All 2 branches covered.">        if (sospechosos.isEmpty()) throw new IOException(&quot;Este archivo no tiene rastros de IA en sus metadatos&quot;);</span>
+
+<span class="fc" id="L65">        File original = r.archivo();</span>
+<span class="fc" id="L66">        File copia = nombreLibre(original);</span>
+        try {
+<span class="fc bfc" id="L68" title="All 2 branches covered.">            if (r.formato().equals(&quot;OFFICE&quot;)) {</span>
+<span class="fc" id="L69">                reescribirOffice(original, copia, sospechosos);</span>
+            } else {
+<span class="fc" id="L71">                sobrescribirBytes(original, copia, r.formato(), sospechosos);</span>
+            }
+<span class="fc" id="L73">            verificar(original, copia, r.formato());</span>
+<span class="fc" id="L74">            return copia;</span>
+<span class="nc" id="L75">        } catch (IOException | RuntimeException e) {</span>
+<span class="nc" id="L76">            Files.deleteIfExists(copia.toPath());      // nunca dejamos una copia a medias</span>
+<span class="nc bnc" id="L77" title="All 2 branches missed.">            throw e instanceof IOException io ? io : new IOException(&quot;No se pudo modificar: &quot; + e.getMessage(), e);</span>
+        }
+    }
+
+    // ------------------------------------------------------------------ JPG, PNG y PDF
+
+    private static void sobrescribirBytes(File original, File copia, String formato, List&lt;Metadato&gt; sospechosos)
+            throws IOException {
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">        if (original.length() &gt; MAXIMO_BYTES) throw new IOException(&quot;No se puede modificar: el archivo es demasiado grande&quot;);</span>
+<span class="fc" id="L86">        byte[] b = Files.readAllBytes(original.toPath());</span>
+<span class="fc" id="L87">        List&lt;Zona&gt; zonas = zonasDeMetadatos(b, formato);</span>
+
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        for (Metadato m : sospechosos) {</span>
+<span class="pc bpc" id="L90" title="1 of 2 branches missed.">            if (!reemplazar(b, m.valor(), zonas, &quot;&quot;)) {</span>
+<span class="nc" id="L91">                throw new IOException(&quot;No se puede modificar: el dato \&quot;&quot; + m.clave()</span>
+                        + &quot;\&quot; está comprimido o codificado dentro del archivo&quot;);
+            }
+            // En PNG el nombre del bloque también delata (por ejemplo &quot;workflow&quot; de ComfyUI): se cambia igual
+<span class="fc bfc" id="L95" title="All 2 branches covered.">            if (m.grupo().equals(&quot;Texto PNG&quot;)) reemplazar(b, m.clave(), zonas, &quot;\0&quot;);</span>
+<span class="fc" id="L96">        }</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        if (formato.equals(&quot;PNG&quot;)) recalcularCrc(b);</span>
+<span class="fc" id="L98">        Files.write(copia.toPath(), b, StandardOpenOption.CREATE_NEW);</span>
+<span class="fc" id="L99">    }</span>
+
+    /**
+     * Dónde se permite cambiar bytes. Así nunca se toca la imagen en sí, aunque por casualidad
+     * contenga los mismos bytes que un texto: JPG solo antes de los píxeles, PNG solo fuera de IDAT.
+     */
+    private static List&lt;Zona&gt; zonasDeMetadatos(byte[] b, String formato) {
+<span class="fc" id="L106">        List&lt;Zona&gt; zonas = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        if (formato.equals(&quot;JPG&quot;)) {</span>
+<span class="fc" id="L108">            int i = 2;                                   // después de FF D8</span>
+<span class="pc bpc" id="L109" title="2 of 6 branches missed.">            while (i + 4 &lt;= b.length &amp;&amp; (b[i] &amp; 0xFF) == 0xFF &amp;&amp; (b[i + 1] &amp; 0xFF) != 0xDA) {</span>
+<span class="fc" id="L110">                i += 2 + (((b[i + 2] &amp; 0xFF) &lt;&lt; 8) | (b[i + 3] &amp; 0xFF));</span>
+            }
+<span class="fc" id="L112">            zonas.add(new Zona(0, Math.min(i, b.length)));</span>
+<span class="pc bpc" id="L113" title="1 of 2 branches missed.">        } else if (formato.equals(&quot;PNG&quot;)) {</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">            for (int pos = 8; pos + 12 &lt;= b.length; ) {</span>
+<span class="fc" id="L115">                int largo = leerEntero(b, pos);</span>
+<span class="pc bpc" id="L116" title="2 of 4 branches missed.">                if (largo &lt; 0 || pos + 12L + largo &gt; b.length) break;</span>
+<span class="fc" id="L117">                String tipo = new String(b, pos + 4, 4, StandardCharsets.US_ASCII);</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">                if (!tipo.equals(&quot;IDAT&quot;)) zonas.add(new Zona(pos + 8, pos + 8 + largo));</span>
+<span class="fc" id="L119">                pos += 12 + largo;</span>
+<span class="fc" id="L120">            }</span>
+        } else {
+<span class="nc" id="L122">            zonas.add(new Zona(0, b.length));</span>
+        }
+<span class="fc" id="L124">        return zonas;</span>
+    }
+
+    /** Cambia todas las apariciones del texto (en cualquier codificación) por caracteres aleatorios. */
+    private static boolean reemplazar(byte[] b, String texto, List&lt;Zona&gt; zonas, String terminador) {
+<span class="pc bpc" id="L129" title="2 of 4 branches missed.">        if (texto == null || texto.isBlank()) return true;</span>
+<span class="fc" id="L130">        boolean encontrado = false;</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        for (Charset cs : CODIFICACIONES) {</span>
+<span class="fc" id="L132">            byte[] buscado = (texto + terminador).getBytes(cs);</span>
+<span class="fc" id="L133">            int largoTexto = texto.getBytes(cs).length;</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">            int bytesPorLetra = cs.name().startsWith(&quot;UTF-16&quot;) ? 2 : 1;</span>
+<span class="fc bfc" id="L135" title="All 2 branches covered.">            for (Zona z : zonas) {</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">                for (int i = indice(b, buscado, z.inicio(), z.fin()); i &gt;= 0; i = indice(b, buscado, i + 1, z.fin())) {</span>
+<span class="fc" id="L137">                    byte[] nuevo = aleatorio(largoTexto / bytesPorLetra).getBytes(cs);</span>
+<span class="fc" id="L138">                    System.arraycopy(nuevo, 0, b, i, nuevo.length);</span>
+<span class="fc" id="L139">                    encontrado = true;</span>
+                }
+<span class="fc" id="L141">            }</span>
+<span class="fc" id="L142">        }</span>
+<span class="fc" id="L143">        return encontrado;</span>
+    }
+
+    /** PNG guarda una suma de control (CRC) por bloque: si cambian sus bytes, hay que recalcularla. */
+    private static void recalcularCrc(byte[] b) {
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        for (int pos = 8; pos + 12 &lt;= b.length; ) {</span>
+<span class="fc" id="L149">            int largo = leerEntero(b, pos);</span>
+<span class="pc bpc" id="L150" title="2 of 4 branches missed.">            if (largo &lt; 0 || pos + 12L + largo &gt; b.length) break;</span>
+<span class="fc" id="L151">            CRC32 crc = new CRC32();</span>
+<span class="fc" id="L152">            crc.update(b, pos + 4, 4 + largo);           // tipo + datos</span>
+<span class="fc" id="L153">            int valor = (int) crc.getValue();</span>
+<span class="fc" id="L154">            int donde = pos + 8 + largo;</span>
+<span class="fc" id="L155">            b[donde] = (byte) (valor &gt;&gt;&gt; 24);</span>
+<span class="fc" id="L156">            b[donde + 1] = (byte) (valor &gt;&gt;&gt; 16);</span>
+<span class="fc" id="L157">            b[donde + 2] = (byte) (valor &gt;&gt;&gt; 8);</span>
+<span class="fc" id="L158">            b[donde + 3] = (byte) valor;</span>
+<span class="fc" id="L159">            pos += 12 + largo;</span>
+<span class="fc" id="L160">        }</span>
+<span class="fc" id="L161">    }</span>
+
+    // ------------------------------------------------------------------ Office
+
+    /** Copia el ZIP entero cambiando el texto solo dentro de docProps/ (core.xml, app.xml...). */
+    private static void reescribirOffice(File original, File copia, List&lt;Metadato&gt; sospechosos) throws IOException {
+<span class="fc" id="L167">        Set&lt;Metadato&gt; pendientes = new HashSet&lt;&gt;(sospechosos);</span>
+<span class="fc" id="L168">        try (ZipFile zip = new ZipFile(original);</span>
+<span class="fc" id="L169">             ZipOutputStream salida = new ZipOutputStream(new FileOutputStream(copia))) {</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">            for (ZipEntry entrada : Collections.list(zip.entries())) {</span>
+                byte[] contenido;
+<span class="fc" id="L172">                try (InputStream in = zip.getInputStream(entrada)) {</span>
+<span class="fc" id="L173">                    contenido = in.readAllBytes();</span>
+                }
+<span class="pc bpc" id="L175" title="1 of 4 branches missed.">                if (entrada.getName().startsWith(&quot;docProps/&quot;) &amp;&amp; entrada.getName().endsWith(&quot;.xml&quot;)) {</span>
+<span class="fc" id="L176">                    String xml = new String(contenido, StandardCharsets.UTF_8);</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">                    for (Metadato m : sospechosos) {</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">                        if (xml.contains(m.valor())) {</span>
+<span class="fc" id="L179">                            xml = xml.replace(m.valor(), aleatorio(m.valor().length()));</span>
+<span class="fc" id="L180">                            pendientes.remove(m);</span>
+                        }
+<span class="fc" id="L182">                    }</span>
+<span class="fc" id="L183">                    contenido = xml.getBytes(StandardCharsets.UTF_8);</span>
+                }
+<span class="fc" id="L185">                salida.putNextEntry(new ZipEntry(entrada.getName()));</span>
+<span class="fc" id="L186">                salida.write(contenido);</span>
+<span class="fc" id="L187">                salida.closeEntry();</span>
+<span class="fc" id="L188">            }</span>
+        }
+<span class="pc bpc" id="L190" title="1 of 2 branches missed.">        if (!pendientes.isEmpty()) {</span>
+<span class="nc" id="L191">            throw new IOException(&quot;No se puede modificar: no se encontró el dato \&quot;&quot;</span>
+<span class="nc" id="L192">                    + pendientes.iterator().next().clave() + &quot;\&quot; dentro del documento&quot;);</span>
+        }
+<span class="fc" id="L194">    }</span>
+
+    // ------------------------------------------------------------------ comprobación final
+
+    /**
+     * La copia solo se da por buena si: se analiza sin errores, sigue siendo del mismo formato,
+     * el detector ya no encuentra IA y, en imágenes, los píxeles son idénticos al original.
+     */
+    private static void verificar(File original, File copia, String formato) throws IOException {
+<span class="fc" id="L203">        ResultadoAnalisis nuevo = new RegistroAnalizadores().analizar(copia);</span>
+<span class="pc bpc" id="L204" title="2 of 4 branches missed.">        if (nuevo.tieneError() || !nuevo.formato().equals(formato)) {</span>
+<span class="nc" id="L205">            throw new IOException(&quot;No se pudo modificar sin dañarlo: la copia no se puede leer bien&quot;);</span>
+        }
+<span class="pc bpc" id="L207" title="1 of 2 branches missed.">        if (nuevo.veredicto().hayEvidencia()) {</span>
+<span class="nc" id="L208">            throw new IOException(&quot;No se pudo quitar todo: &quot; + String.join(&quot;; &quot;, nuevo.veredicto().pistas()));</span>
+        }
+<span class="fc bfc" id="L210" title="All 4 branches covered.">        if (formato.equals(&quot;PNG&quot;) || formato.equals(&quot;JPG&quot;)) {</span>
+<span class="fc" id="L211">            BufferedImage antes = ImageIO.read(original);</span>
+<span class="pc bpc" id="L212" title="2 of 4 branches missed.">            if (antes != null &amp;&amp; !mismosPixeles(antes, ImageIO.read(copia))) {</span>
+<span class="nc" id="L213">                throw new IOException(&quot;No se pudo modificar sin dañarlo: la imagen cambió&quot;);</span>
+            }
+        }
+<span class="fc" id="L216">    }</span>
+
+    private static boolean mismosPixeles(BufferedImage a, BufferedImage b) {
+<span class="pc bpc" id="L219" title="3 of 6 branches missed.">        if (b == null || a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return false;</span>
+<span class="fc" id="L220">        int[] filaA = new int[a.getWidth()], filaB = new int[a.getWidth()];</span>
+<span class="fc bfc" id="L221" title="All 2 branches covered.">        for (int y = 0; y &lt; a.getHeight(); y++) {</span>
+<span class="fc" id="L222">            a.getRGB(0, y, a.getWidth(), 1, filaA, 0, a.getWidth());</span>
+<span class="fc" id="L223">            b.getRGB(0, y, b.getWidth(), 1, filaB, 0, b.getWidth());</span>
+<span class="pc bpc" id="L224" title="1 of 2 branches missed.">            if (!java.util.Arrays.equals(filaA, filaB)) return false;</span>
+        }
+<span class="fc" id="L226">        return true;</span>
+    }
+
+    // ------------------------------------------------------------------ ayudas
+
+    /** foto.png -&gt; foto_sin_ia.png (o foto_sin_ia_2.png si ya existe). */
+    private static File nombreLibre(File original) {
+<span class="fc" id="L233">        String nombre = original.getName();</span>
+<span class="fc" id="L234">        int punto = nombre.lastIndexOf('.');</span>
+<span class="pc bpc" id="L235" title="1 of 2 branches missed.">        String base = punto &gt; 0 ? nombre.substring(0, punto) : nombre;</span>
+<span class="pc bpc" id="L236" title="1 of 2 branches missed.">        String extension = punto &gt; 0 ? nombre.substring(punto) : &quot;&quot;;</span>
+<span class="fc" id="L237">        File copia = new File(original.getParentFile(), base + &quot;_sin_ia&quot; + extension);</span>
+<span class="pc bpc" id="L238" title="1 of 2 branches missed.">        for (int n = 2; copia.exists(); n++) {</span>
+<span class="nc" id="L239">            copia = new File(original.getParentFile(), base + &quot;_sin_ia_&quot; + n + extension);</span>
+        }
+<span class="fc" id="L241">        return copia;</span>
+    }
+
+    private static String aleatorio(int largo) {
+<span class="fc" id="L245">        StringBuilder sb = new StringBuilder(largo);</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        for (int i = 0; i &lt; largo; i++) sb.append(LETRAS.charAt(AZAR.nextInt(LETRAS.length())));</span>
+<span class="fc" id="L247">        return sb.toString();</span>
+    }
+
+    private static int indice(byte[] b, byte[] buscado, int desde, int hasta) {
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        for (int i = desde; i + buscado.length &lt;= hasta; i++) {</span>
+<span class="fc" id="L252">            int j = 0;</span>
+<span class="fc bfc" id="L253" title="All 4 branches covered.">            while (j &lt; buscado.length &amp;&amp; b[i + j] == buscado[j]) j++;</span>
+<span class="fc bfc" id="L254" title="All 2 branches covered.">            if (j == buscado.length) return i;</span>
+        }
+<span class="fc" id="L256">        return -1;</span>
+    }
+
+    private static int leerEntero(byte[] b, int pos) {
+<span class="fc" id="L260">        return ((b[pos] &amp; 0xFF) &lt;&lt; 24) | ((b[pos + 1] &amp; 0xFF) &lt;&lt; 16) | ((b[pos + 2] &amp; 0xFF) &lt;&lt; 8) | (b[pos + 3] &amp; 0xFF);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

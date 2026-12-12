@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>ConexionSQL.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">persistence</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.persistencia</a> &gt; <span class="el_source">ConexionSQL.java</span></div><h1>ConexionSQL.java</h1><pre class="source lang-java linenums">package org.proyecto.persistencia;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Properties;
+
+/**
+ * Abre la conexión con SQL Server (MonsterASP o una instancia local).
+ *
+ * Los datos salen del archivo LOCAL .env (en la raíz del proyecto), que git ignora:
+ *   DB_URL        -&gt; dirección del servidor y nombre de la base
+ *   DB_USUARIO    -&gt; login (vacío = seguridad integrada de Windows, solo en local)
+ *   DB_CONTRASENA -&gt; contraseña
+ * Así la contraseña nunca queda escrita en el código ni se sube al repositorio.
+ * Para cambiar entre podman y MonsterASP solo se cambian esas líneas del .env.
+ *
+ * Quien use esta clase debe estar preparado para que falle (sin internet,
+ * servidor caído...): el programa sigue funcionando y solo avisa.
+ */
+public final class ConexionSQL {
+
+    // El formato CLAVE=valor del .env es el mismo que entiende java.util.Properties
+<span class="fc" id="L31">    private static final Path RUTA_CONFIG = buscarHaciaArriba(Path.of(&quot;.env&quot;));</span>
+
+    private ConexionSQL() {
+    }
+
+    /**
+     * Busca la ruta en la carpeta actual y, si no está, en las de arriba que sigan siendo del proyecto
+     * (las que tienen pom.xml). Así el .env se encuentra igual desde la raíz o desde un módulo. Lo usa: RUTA_CONFIG.
+     */
+    private static Path buscarHaciaArriba(Path ruta) {
+<span class="pc bpc" id="L41" title="1 of 2 branches missed.">        for (Path carpeta = Path.of(&quot;&quot;).toAbsolutePath(); carpeta != null; carpeta = carpeta.getParent()) {</span>
+<span class="fc bfc" id="L42" title="All 2 branches covered.">            if (Files.exists(carpeta.resolve(ruta))) return carpeta.resolve(ruta);</span>
+<span class="fc" id="L43">            Path arriba = carpeta.getParent();</span>
+<span class="pc bpc" id="L44" title="2 of 4 branches missed.">            if (arriba == null || !Files.exists(arriba.resolve(&quot;pom.xml&quot;))) break;   // arriba ya no es del proyecto</span>
+        }
+<span class="nc" id="L46">        return ruta;</span>
+    }
+
+    /** Abre una conexión nueva. Hay que cerrarla con try-with-resources. */
+    public static Connection conectar() throws SQLException {
+<span class="fc" id="L51">        Properties p = leerConfiguracion();</span>
+<span class="fc" id="L52">        String url = p.getProperty(&quot;DB_URL&quot;, &quot;&quot;).trim();</span>
+<span class="fc" id="L53">        String usuario = p.getProperty(&quot;DB_USUARIO&quot;, &quot;&quot;).trim();</span>
+<span class="fc" id="L54">        String contrasena = p.getProperty(&quot;DB_CONTRASENA&quot;, &quot;&quot;);</span>
+
+<span class="pc bpc" id="L56" title="1 of 2 branches missed.">        if (url.isEmpty()) {</span>
+<span class="nc" id="L57">            throw new SQLException(&quot;Falta DB_URL en &quot; + RUTA_CONFIG);</span>
+        }
+        // Sin usuario: seguridad integrada (SQL Server local). Con usuario: login de SQL Server (MonsterASP).
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">        return usuario.isEmpty()</span>
+<span class="nc" id="L61">                ? DriverManager.getConnection(url)</span>
+<span class="fc" id="L62">                : DriverManager.getConnection(url, usuario, contrasena);</span>
+    }
+
+    private static Properties leerConfiguracion() throws SQLException {
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">        if (!Files.isRegularFile(RUTA_CONFIG)) {</span>
+<span class="nc" id="L67">            throw new SQLException(&quot;No existe &quot; + RUTA_CONFIG.toAbsolutePath()</span>
+                    + &quot;. Copia .env.example a .env y complétalo.&quot;);
+        }
+<span class="fc" id="L70">        Properties p = new Properties();</span>
+<span class="fc" id="L71">        try (Reader lector = Files.newBufferedReader(RUTA_CONFIG, StandardCharsets.UTF_8)) {</span>
+<span class="fc" id="L72">            p.load(lector);</span>
+<span class="nc" id="L73">        } catch (IOException e) {</span>
+<span class="nc" id="L74">            throw new SQLException(&quot;No se pudo leer &quot; + RUTA_CONFIG + &quot;: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L75">        }</span>
+<span class="fc" id="L76">        return p;</span>
+    }
+
+    /** Prueba rápida: ejecutar este main para saber si la conexión funciona. */
+    public static void main(String[] args) {
+<span class="nc" id="L81">        try (Connection conexion = conectar()) {</span>
+<span class="nc" id="L82">            DatabaseMetaData info = conexion.getMetaData();</span>
+<span class="nc" id="L83">            System.out.println(&quot;Conectado a &quot; + info.getDatabaseProductName() + &quot; &quot; + info.getDatabaseProductVersion());</span>
+<span class="nc" id="L84">            System.out.println(&quot;Base de datos: &quot; + conexion.getCatalog());</span>
+<span class="nc bnc" id="L85" title="All 2 branches missed.">            for (String tabla : new String[]{&quot;Formato&quot;, &quot;Historial&quot;, &quot;Metadatos&quot;}) {</span>
+<span class="nc" id="L86">                System.out.println(&quot;Tabla &quot; + tabla + &quot;: &quot;</span>
+<span class="nc bnc" id="L87" title="All 2 branches missed.">                        + (existeTabla(info, tabla) ? &quot;existe&quot; : &quot;FALTA (ejecuta db/schema.sql)&quot;));</span>
+            }
+<span class="nc" id="L89">        } catch (SQLException e) {</span>
+<span class="nc" id="L90">            System.err.println(&quot;No se pudo conectar a SQL Server: &quot; + e.getMessage());</span>
+<span class="nc" id="L91">        }</span>
+<span class="nc" id="L92">    }</span>
+
+    private static boolean existeTabla(DatabaseMetaData info, String nombre) throws SQLException {
+<span class="nc" id="L95">        try (ResultSet rs = info.getTables(null, &quot;dbo&quot;, nombre, new String[]{&quot;TABLE&quot;})) {</span>
+<span class="nc" id="L96">            return rs.next();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

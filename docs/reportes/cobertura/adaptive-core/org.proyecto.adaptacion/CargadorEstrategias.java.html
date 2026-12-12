@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>CargadorEstrategias.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">adaptive-core</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.adaptacion</a> &gt; <span class="el_source">CargadorEstrategias.java</span></div><h1>CargadorEstrategias.java</h1><pre class="source lang-java linenums">package org.proyecto.adaptacion;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
+
+/**
+ * Crea las estrategias con Reflection a partir del nombre de clase escrito en el JSON.
+ * La usa SelectorEstrategia al crearse.
+ */
+public final class CargadorEstrategias {
+
+    /** Privado: no se crean objetos de esta clase, solo se usa crear(). */
+    private CargadorEstrategias() {
+    }
+
+    /**
+     * Busca la clase por su nombre, revisa que cumpla el contrato Estrategia y la crea.
+     * Lo llama: el constructor de SelectorEstrategia, una vez por cada clase del JSON.
+     *
+     * @param &lt;E&gt; entrada: el File que se analiza
+     * @param &lt;S&gt; salida: el ResultadoAnalisis
+     */
+    @SuppressWarnings(&quot;unchecked&quot;)   // apaga el aviso del cast (Estrategia&lt;E, S&gt;) de abajo
+    public static &lt;E, S&gt; Estrategia&lt;E, S&gt; crear(String nombreClase) {
+        // 1. Descubrir: buscar la clase por su nombre
+        Class&lt;?&gt; clase;
+        try {
+<span class="fc" id="L28">            clase = Class.forName(nombreClase);</span>
+<span class="fc" id="L29">        } catch (ClassNotFoundException e) {</span>
+<span class="fc" id="L30">            throw new IllegalArgumentException(&quot;No existe la clase &quot; + nombreClase, e);</span>
+<span class="fc" id="L31">        }</span>
+
+        // 2. Validar: que cumpla el contrato, que no sea abstracta y que tenga constructor sin parámetros
+<span class="fc bfc" id="L34" title="All 2 branches covered.">        if (!Estrategia.class.isAssignableFrom(clase)) {</span>
+<span class="fc" id="L35">            throw new IllegalArgumentException(nombreClase + &quot; no implementa el contrato Estrategia&quot;);</span>
+        }
+<span class="pc bpc" id="L37" title="2 of 4 branches missed.">        if (clase.isInterface() || Modifier.isAbstract(clase.getModifiers())) {</span>
+<span class="nc" id="L38">            throw new IllegalArgumentException(nombreClase + &quot; es abstracta: no se puede crear&quot;);</span>
+        }
+        Constructor&lt;?&gt; constructor;
+        try {
+<span class="fc" id="L42">            constructor = clase.getConstructor();</span>
+<span class="nc" id="L43">        } catch (NoSuchMethodException e) {</span>
+<span class="nc" id="L44">            throw new IllegalArgumentException(nombreClase + &quot; necesita un constructor público sin parámetros&quot;, e);</span>
+<span class="fc" id="L45">        }</span>
+
+        // 3. Construir: como un new, pero con el nombre que vino del JSON
+        try {
+<span class="fc" id="L49">            return (Estrategia&lt;E, S&gt;) constructor.newInstance();</span>
+<span class="nc" id="L50">        } catch (ReflectiveOperationException e) {</span>
+<span class="nc" id="L51">            throw new IllegalArgumentException(&quot;No se pudo crear &quot; + nombreClase + &quot;: &quot; + e.getMessage(), e);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

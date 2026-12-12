@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>Monitor.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">adaptive-core</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.adaptacion</a> &gt; <span class="el_source">Monitor.java</span></div><h1>Monitor.java</h1><pre class="source lang-java linenums">package org.proyecto.adaptacion;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.function.Predicate;
+
+/**
+ * Mide: guarda los últimos resultados (la ventana) y calcula la latencia media y la tasa de error.
+ * No decide nada; eso lo hace SelectorEstrategia. Lo crea y lo usa MotorAdaptativo.
+ * Sus métodos son synchronized porque el análisis corre en otro hilo.
+ *
+ * @param &lt;S&gt; salida: el ResultadoAnalisis
+ */
+public class Monitor&lt;S&gt; {
+
+    private final int ventana;   // cuántos resultados guarda (5, del JSON)
+    private final Predicate&lt;Resultado&lt;S&gt;&gt; esFallo;   // pregunta de sí o no: ¿este resultado es un fallo?
+<span class="fc" id="L18">    private final Deque&lt;Resultado&lt;S&gt;&gt; ultimos = new ArrayDeque&lt;&gt;();   // la fila con los últimos resultados</span>
+
+    /** Guarda el tamaño de la ventana y cómo reconocer un fallo. Lo llama: el constructor de MotorAdaptativo. */
+<span class="fc" id="L21">    public Monitor(int ventana, Predicate&lt;Resultado&lt;S&gt;&gt; esFallo) {</span>
+<span class="pc bpc" id="L22" title="1 of 2 branches missed.">        if (ventana &lt; 1) throw new IllegalArgumentException(&quot;La ventana debe ser de al menos 1&quot;);</span>
+<span class="fc" id="L23">        this.ventana = ventana;</span>
+<span class="fc" id="L24">        this.esFallo = esFallo;</span>
+<span class="fc" id="L25">    }</span>
+
+    /** Mete el resultado al final de la fila y, si se pasa de la ventana, saca el más viejo. Lo llama: MotorAdaptativo.procesar(), después de cada archivo. */
+    public synchronized void registrar(Resultado&lt;S&gt; resultado) {
+<span class="fc" id="L29">        ultimos.addLast(resultado);</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">        if (ultimos.size() &gt; ventana) ultimos.removeFirst();</span>
+<span class="fc" id="L31">    }</span>
+
+    /** Calcula la ficha Contexto (latencia media, tasa de error y muestras) con la fila. Lo llama: MotorAdaptativo.procesar(), antes de cada archivo. */
+    public synchronized Contexto contexto() {
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        if (ultimos.isEmpty()) return Contexto.inicial();</span>
+
+<span class="fc" id="L37">        double latencia = ultimos.stream()</span>
+<span class="fc" id="L38">                .mapToLong(Resultado::duracionMs)</span>
+<span class="fc" id="L39">                .average()</span>
+<span class="fc" id="L40">                .orElse(0);</span>
+<span class="fc" id="L41">        long fallos = ultimos.stream()</span>
+<span class="fc" id="L42">                .filter(esFallo)</span>
+<span class="fc" id="L43">                .count();</span>
+<span class="fc" id="L44">        return new Contexto(latencia, (double) fallos / ultimos.size(), ultimos.size());</span>
+    }
+
+    /** Vacía la fila. Lo llama: MotorAdaptativo.reiniciar(), con el botón &quot;Limpiar lista&quot;. */
+    public synchronized void reiniciar() {
+<span class="nc" id="L49">        ultimos.clear();</span>
+<span class="nc" id="L50">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

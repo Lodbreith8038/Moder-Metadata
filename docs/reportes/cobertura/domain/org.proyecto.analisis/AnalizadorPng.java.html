@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>AnalizadorPng.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">AnalizadorPng.java</span></div><h1>AnalizadorPng.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Lee la metadata de un archivo PNG.
+ *
+ * Un PNG es una firma de 8 bytes seguida de bloques (&quot;chunks&quot;).
+ * Cada chunk tiene:  [longitud 4 bytes] [tipo 4 letras] [datos] [CRC 4 bytes]
+ *
+ * Chunks que leemos:
+ *   IHDR             -&gt; ancho, alto, color
+ *   tEXt/zTXt/iTXt   -&gt; textos (Author, Description... y los prompts de Stable Diffusion / ComfyUI)
+ *   iTXt &quot;XML:com.adobe.xmp&quot; -&gt; bloque XMP
+ *   eXIf             -&gt; bloque EXIF
+ *   caBX             -&gt; manifiesto C2PA (Content Credentials)
+ *   pHYs, tIME       -&gt; resolución y fecha
+ */
+<span class="fc" id="L26">public class AnalizadorPng extends AnalizadorBase {</span>
+
+    // Todo PNG empieza con estos 8 bytes
+<span class="fc" id="L29">    private static final byte[] FIRMA_PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};</span>
+    private static final String GRUPO = &quot;PNG&quot;;
+    private static final String GRUPO_TEXTO = &quot;Texto PNG&quot;;
+    private static final int MAX_TEXTO_DESCOMPRIMIDO = 10 * 1024 * 1024;   // protege contra archivos trampa
+
+    @Override
+    public String formato() {
+<span class="fc" id="L36">        return &quot;PNG&quot;;</span>
+    }
+
+    @Override
+    protected byte[] firma() {
+<span class="fc" id="L41">        return FIRMA_PNG;</span>
+    }
+
+    @Override
+    protected void leerContenido(File archivo, List&lt;Metadato&gt; datos) throws IOException {
+<span class="fc" id="L46">        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(archivo)))) {</span>
+<span class="pc bpc" id="L47" title="1 of 2 branches missed.">            if (!Arrays.equals(in.readNBytes(8), FIRMA_PNG)) {</span>
+<span class="nc" id="L48">                throw new IOException(&quot;El archivo no es un PNG&quot;);</span>
+            }
+
+            // Recorrer los chunks uno por uno
+            while (true) {
+<span class="fc" id="L53">                int longitud = in.readInt();</span>
+<span class="fc" id="L54">                String tipo = new String(in.readNBytes(4), StandardCharsets.US_ASCII);</span>
+<span class="pc bpc" id="L55" title="1 of 2 branches missed.">                if (longitud &lt; 0) throw new IOException(&quot;PNG dañado: chunk &quot; + tipo + &quot; con longitud inválida&quot;);</span>
+
+<span class="fc bfc" id="L57" title="All 2 branches covered.">                if (tipo.equals(&quot;IDAT&quot;)) {          // son los píxeles: los saltamos sin cargarlos en memoria</span>
+<span class="fc" id="L58">                    in.skipNBytes(longitud + 4L);</span>
+<span class="fc" id="L59">                    continue;</span>
+                }
+<span class="fc" id="L61">                byte[] contenido = in.readNBytes(longitud);</span>
+<span class="fc" id="L62">                in.readInt();                       // CRC (por ahora no lo revisamos)</span>
+
+<span class="pc bpc" id="L64" title="6 of 9 branches missed.">                switch (tipo) {</span>
+<span class="fc" id="L65">                    case &quot;IHDR&quot; -&gt; leerIHDR(contenido, datos);</span>
+<span class="fc" id="L66">                    case &quot;tEXt&quot; -&gt; leerTexto(contenido, datos);</span>
+<span class="nc" id="L67">                    case &quot;zTXt&quot; -&gt; leerTextoComprimido(contenido, datos);</span>
+<span class="nc" id="L68">                    case &quot;iTXt&quot; -&gt; leerTextoInternacional(contenido, datos);</span>
+<span class="nc" id="L69">                    case &quot;eXIf&quot; -&gt; LectorExif.leer(contenido, 0, datos);</span>
+<span class="nc" id="L70">                    case &quot;caBX&quot; -&gt; LectorC2pa.leer(contenido, datos);</span>
+<span class="nc" id="L71">                    case &quot;pHYs&quot; -&gt; leerResolucion(contenido, datos);</span>
+<span class="nc" id="L72">                    case &quot;tIME&quot; -&gt; leerFecha(contenido, datos);</span>
+                }
+<span class="fc bfc" id="L74" title="All 2 branches covered.">                if (tipo.equals(&quot;IEND&quot;)) break;     // fin del PNG</span>
+<span class="fc" id="L75">            }</span>
+        }
+<span class="fc" id="L77">    }</span>
+
+    /** IHDR: el primer chunk. Tiene ancho, alto y tipo de color. */
+    private static void leerIHDR(byte[] c, List&lt;Metadato&gt; datos) {
+<span class="pc bpc" id="L81" title="1 of 2 branches missed.">        if (c.length &lt; 10) return;</span>
+<span class="fc" id="L82">        datos.add(new Metadato(GRUPO, &quot;Ancho&quot;, leerEntero(c, 0) + &quot; px&quot;));</span>
+<span class="fc" id="L83">        datos.add(new Metadato(GRUPO, &quot;Alto&quot;, leerEntero(c, 4) + &quot; px&quot;));</span>
+<span class="fc" id="L84">        datos.add(new Metadato(GRUPO, &quot;Profundidad de bits&quot;, String.valueOf(c[8])));</span>
+<span class="pc bpc" id="L85" title="5 of 6 branches missed.">        datos.add(new Metadato(GRUPO, &quot;Tipo de color&quot;, switch (c[9]) {</span>
+<span class="nc" id="L86">            case 0 -&gt; &quot;Escala de grises&quot;;</span>
+<span class="fc" id="L87">            case 2 -&gt; &quot;RGB&quot;;</span>
+<span class="nc" id="L88">            case 3 -&gt; &quot;Paleta de colores&quot;;</span>
+<span class="nc" id="L89">            case 4 -&gt; &quot;Grises con transparencia&quot;;</span>
+<span class="nc" id="L90">            case 6 -&gt; &quot;RGB con transparencia (RGBA)&quot;;</span>
+<span class="pc" id="L91">            default -&gt; &quot;Desconocido&quot;;</span>
+        }));
+<span class="fc" id="L93">    }</span>
+
+    /** tEXt: &quot;clave\0valor&quot; en Latin-1. Aquí van Author, Description... y &quot;parameters&quot; de Stable Diffusion. */
+    private static void leerTexto(byte[] c, List&lt;Metadato&gt; datos) {
+<span class="fc" id="L97">        int cero = buscarCero(c, 0);</span>
+<span class="pc bpc" id="L98" title="1 of 2 branches missed.">        if (cero &lt; 0) return;</span>
+<span class="fc" id="L99">        String clave = new String(c, 0, cero, StandardCharsets.ISO_8859_1);</span>
+<span class="fc" id="L100">        String valor = new String(c, cero + 1, c.length - cero - 1, StandardCharsets.ISO_8859_1);</span>
+<span class="fc" id="L101">        datos.add(new Metadato(GRUPO_TEXTO, clave, valor));</span>
+<span class="fc" id="L102">    }</span>
+
+    /** zTXt: &quot;clave\0&quot; + método (1 byte) + texto comprimido con zlib. */
+    private static void leerTextoComprimido(byte[] c, List&lt;Metadato&gt; datos) throws IOException {
+<span class="nc" id="L106">        int cero = buscarCero(c, 0);</span>
+<span class="nc bnc" id="L107" title="All 4 branches missed.">        if (cero &lt; 0 || cero + 2 &gt; c.length) return;</span>
+<span class="nc" id="L108">        String clave = new String(c, 0, cero, StandardCharsets.ISO_8859_1);</span>
+<span class="nc" id="L109">        byte[] texto = descomprimir(Arrays.copyOfRange(c, cero + 2, c.length));</span>
+<span class="nc" id="L110">        datos.add(new Metadato(GRUPO_TEXTO, clave, new String(texto, StandardCharsets.ISO_8859_1)));</span>
+<span class="nc" id="L111">    }</span>
+
+    /** iTXt: &quot;clave\0&quot; + ¿comprimido? + método + &quot;idioma\0&quot; + &quot;clave traducida\0&quot; + texto UTF-8. */
+    private static void leerTextoInternacional(byte[] c, List&lt;Metadato&gt; datos) throws IOException {
+<span class="nc" id="L115">        int cero = buscarCero(c, 0);</span>
+<span class="nc bnc" id="L116" title="All 4 branches missed.">        if (cero &lt; 0 || cero + 3 &gt; c.length) return;</span>
+<span class="nc" id="L117">        String clave = new String(c, 0, cero, StandardCharsets.ISO_8859_1);</span>
+<span class="nc bnc" id="L118" title="All 2 branches missed.">        boolean comprimido = c[cero + 1] == 1;</span>
+<span class="nc" id="L119">        int finIdioma = buscarCero(c, cero + 3);</span>
+<span class="nc bnc" id="L120" title="All 2 branches missed.">        int finTraduccion = finIdioma &lt; 0 ? -1 : buscarCero(c, finIdioma + 1);</span>
+<span class="nc bnc" id="L121" title="All 2 branches missed.">        if (finTraduccion &lt; 0) return;</span>
+
+<span class="nc" id="L123">        byte[] texto = Arrays.copyOfRange(c, finTraduccion + 1, c.length);</span>
+<span class="nc bnc" id="L124" title="All 2 branches missed.">        if (comprimido) texto = descomprimir(texto);</span>
+<span class="nc" id="L125">        String valor = LectorExif.texto(texto, 0, texto.length);   // UTF-8; si viene mal escrito, Latin-1</span>
+
+<span class="nc bnc" id="L127" title="All 2 branches missed.">        if (clave.equals(&quot;XML:com.adobe.xmp&quot;)) {</span>
+<span class="nc" id="L128">            LectorXmp.leer(valor, datos);</span>
+        } else {
+<span class="nc" id="L130">            datos.add(new Metadato(GRUPO_TEXTO, clave, valor));</span>
+        }
+<span class="nc" id="L132">    }</span>
+
+    /** pHYs: resolución en píxeles por metro. La pasamos a DPI. */
+    private static void leerResolucion(byte[] c, List&lt;Metadato&gt; datos) {
+<span class="nc bnc" id="L136" title="All 4 branches missed.">        if (c.length &lt; 9 || c[8] != 1) return;              // 1 = la unidad es el metro</span>
+<span class="nc" id="L137">        long dpi = Math.round(leerEntero(c, 0) * 0.0254);    // 1 pulgada = 0.0254 m</span>
+<span class="nc" id="L138">        datos.add(new Metadato(GRUPO, &quot;Resolución&quot;, dpi + &quot; DPI&quot;));</span>
+<span class="nc" id="L139">    }</span>
+
+    /** tIME: fecha de última modificación guardada dentro del PNG. */
+    private static void leerFecha(byte[] c, List&lt;Metadato&gt; datos) {
+<span class="nc bnc" id="L143" title="All 2 branches missed.">        if (c.length &lt; 7) return;</span>
+<span class="nc" id="L144">        int anio = ((c[0] &amp; 0xFF) &lt;&lt; 8) | (c[1] &amp; 0xFF);</span>
+<span class="nc" id="L145">        datos.add(new Metadato(GRUPO, &quot;Fecha de modificación&quot;,</span>
+<span class="nc" id="L146">                String.format(&quot;%04d-%02d-%02d %02d:%02d:%02d&quot;, anio, c[2], c[3], c[4], c[5], c[6])));</span>
+<span class="nc" id="L147">    }</span>
+
+    /** Los textos comprimidos del PNG usan zlib; la descompresión la hace el padre. */
+    private static byte[] descomprimir(byte[] comprimido) throws IOException {
+<span class="nc" id="L151">        return descomprimir(comprimido, MAX_TEXTO_DESCOMPRIMIDO);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

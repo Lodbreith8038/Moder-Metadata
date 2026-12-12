@@ -1,0 +1,19 @@
+{
+  "ventana": 5,
+  "minimoMuestras": 3,
+  "porDefecto": "org.proyecto.estrategias.LecturaPrecisa",
+  "reglas": [
+    {
+      "metrica": "error",
+      "umbral": 0.05,
+      "estrategia": "org.proyecto.estrategias.LecturaSegura",
+      "motivo": "Más del 5 % de los archivos recientes fallan: se usa la lectura segura, que revisa si están cortados o dañados"
+    },
+    {
+      "metrica": "latencia",
+      "umbral": 100,
+      "estrategia": "org.proyecto.estrategias.LecturaRapida",
+      "motivo": "Los archivos recientes tardan más de 100 ms cada uno: se usa la lectura rápida para no hacer esperar"
+    }
+  ]
+}

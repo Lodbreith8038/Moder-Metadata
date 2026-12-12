@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>AnalizadorOffice.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">AnalizadorOffice.java</span></div><h1>AnalizadorOffice.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Lee la metadata de documentos de Office: Word (.docx), Excel (.xlsx) y PowerPoint (.pptx).
+ *
+ * Los tres son en realidad un archivo ZIP con varios XML dentro, y comparten las mismas partes:
+ *   docProps/core.xml  -&gt; autor, título, fechas, quién lo modificó por última vez
+ *   docProps/app.xml   -&gt; programa con el que se hizo, empresa, páginas, diapositivas
+ * Solo cambia la carpeta del contenido (word/, xl/ o ppt/), que nos dice qué tipo es.
+ *
+ * Es una sola clase (y no una por tipo) porque los tres empiezan con la misma firma:
+ * el programa elige el lector por la firma, así que no podría distinguirlos.
+ */
+<span class="fc" id="L25">public class AnalizadorOffice extends AnalizadorBase {</span>
+
+    private static final String GRUPO = &quot;Office&quot;;
+    private static final int MAX_XML = 1024 * 1024;   // 1 MB: estos XML pesan 1 o 2 KB; más sería un archivo trampa
+
+    // Archivo interno que solo tiene cada tipo de documento -&gt; nombre que mostramos
+<span class="fc" id="L31">    private static final Map&lt;String, String&gt; TIPOS = Map.of(</span>
+            &quot;word/document.xml&quot;, &quot;Word (.docx)&quot;,
+            &quot;xl/workbook.xml&quot;, &quot;Excel (.xlsx)&quot;,
+            &quot;ppt/presentation.xml&quot;, &quot;PowerPoint (.pptx)&quot;);
+
+    // Datos de app.xml que nos interesan. Son etiquetas simples: &lt;Application&gt;Microsoft Office Word&lt;/Application&gt;
+<span class="fc" id="L37">    private static final Pattern DATO_APP = Pattern.compile(</span>
+            &quot;&lt;(Application|AppVersion|Company|Template|TotalTime|Pages|Words|Characters|Paragraphs|Slides)&gt;([^&lt;]+)&lt;/\\1&gt;&quot;);
+
+    @Override
+    public String formato() {
+<span class="fc" id="L42">        return &quot;OFFICE&quot;;</span>
+    }
+
+    /** Todo ZIP (y por tanto todo documento de Office) empieza con &quot;PK&quot; 03 04 */
+    @Override
+    protected byte[] firma() {
+<span class="fc" id="L48">        return new byte[]{0x50, 0x4B, 0x03, 0x04};</span>
+    }
+
+    @Override
+    protected void leerContenido(File archivo, List&lt;Metadato&gt; datos) throws IOException {
+<span class="fc" id="L53">        try (ZipFile zip = new ZipFile(archivo)) {</span>
+
+<span class="fc" id="L55">            String tipo = TIPOS.entrySet().stream()</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">                    .filter(t -&gt; zip.getEntry(t.getKey()) != null)</span>
+<span class="fc" id="L57">                    .map(Map.Entry::getValue)</span>
+<span class="fc" id="L58">                    .findFirst()</span>
+<span class="fc" id="L59">                    .orElse(null);</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">            if (tipo == null) {</span>
+<span class="nc" id="L61">                datos.add(new Metadato(&quot;Aviso&quot;, formato(), &quot;Es un ZIP, pero no es un documento de Office&quot;));</span>
+<span class="nc" id="L62">                return;</span>
+            }
+<span class="fc" id="L64">            datos.add(new Metadato(GRUPO, &quot;Tipo de documento&quot;, tipo));</span>
+<span class="fc" id="L65">            datos.add(new Metadato(GRUPO, &quot;Archivos internos&quot;, String.valueOf(zip.size())));</span>
+
+            // core.xml usa las mismas etiquetas que el XMP (dc:creator, dc:title...), así que reutilizamos su lector
+<span class="fc" id="L68">            String core = leerTextoInterno(zip, &quot;docProps/core.xml&quot;);</span>
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">            if (core != null) LectorXmp.leer(core, datos, GRUPO);</span>
+
+<span class="fc" id="L71">            String app = leerTextoInterno(zip, &quot;docProps/app.xml&quot;);</span>
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">            if (app != null) {</span>
+<span class="fc" id="L73">                Matcher m = DATO_APP.matcher(app);</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">                while (m.find()) datos.add(new Metadato(GRUPO, m.group(1), m.group(2).trim()));</span>
+            }
+<span class="nc" id="L76">        }</span>
+<span class="fc" id="L77">    }</span>
+
+    /** Devuelve el contenido de un archivo de dentro del ZIP, o null si no existe. */
+    private static String leerTextoInterno(ZipFile zip, String ruta) throws IOException {
+<span class="fc" id="L81">        ZipEntry entrada = zip.getEntry(ruta);</span>
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">        if (entrada == null) return null;                     // no existe: no pasa nada</span>
+
+<span class="fc" id="L84">        try (InputStream in = zip.getInputStream(entrada)) {</span>
+<span class="fc" id="L85">            byte[] bytes = in.readNBytes(MAX_XML + 1);</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">            if (bytes.length &gt; MAX_XML) {</span>
+<span class="nc" id="L87">                throw new IOException(ruta + &quot; es demasiado grande (¿archivo trampa?)&quot;);</span>
+            }
+<span class="fc" id="L89">            return new String(bytes, StandardCharsets.UTF_8);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

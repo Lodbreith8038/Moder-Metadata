@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.proyecto</groupId>
+        <artifactId>moder-metadata</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>plugins-java</artifactId>
+    <description>Dos implementaciones en Java del contrato: LecturaRapida y LecturaSegura</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>plugin-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>domain</artifactId>
+        </dependency>
+        <!-- Solo para las pruebas: comparan las tres estrategias -->
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>plugins-scala</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Archivos de ejemplo de las pruebas -->
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>domain</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

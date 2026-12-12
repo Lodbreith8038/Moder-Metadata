@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.proyecto</groupId>
+        <artifactId>moder-metadata</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>launcher</artifactId>
+    <description>El main y la ventana. Junta todos los módulos</description>
+
+    <dependencies>
+        <!-- El contrato ya llega a través de adaptive-core; se nombra aquí para que entre en el informe de cobertura -->
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>plugin-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>adaptive-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>persistence</artifactId>
+        </dependency>
+        <!-- Las estrategias solo hacen falta al ejecutar: el código nunca las nombra, se crean con Reflection -->
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>plugins-java</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.proyecto</groupId>
+            <artifactId>plugins-scala</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- "./mvnw -pl launcher exec:java" abre el programa -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <configuration>
+                    <mainClass>org.proyecto.Main</mainClass>
+                </configuration>
+            </plugin>
+            <!-- Un solo informe de cobertura con las pruebas de todos los módulos: target/site/jacoco-aggregate -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>informe-de-todos</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report-aggregate</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

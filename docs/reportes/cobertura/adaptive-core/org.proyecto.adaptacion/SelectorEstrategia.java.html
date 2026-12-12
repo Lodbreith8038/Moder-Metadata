@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>SelectorEstrategia.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">adaptive-core</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.adaptacion</a> &gt; <span class="el_source">SelectorEstrategia.java</span></div><h1>SelectorEstrategia.java</h1><pre class="source lang-java linenums">package org.proyecto.adaptacion;
+
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Elige la estrategia de cada archivo usando la ficha Contexto que le pasa MotorAdaptativo
+ * y las reglas del JSON. Le devuelve al Motor la estrategia elegida y el motivo.
+ *
+ * @param &lt;E&gt; entrada: el File que se analiza
+ * @param &lt;S&gt; salida: el ResultadoAnalisis
+ */
+public class SelectorEstrategia&lt;E, S&gt; {
+
+    /** La respuesta del Selector: qué estrategia usar y por qué. La lee MotorAdaptativo.procesar(). */
+<span class="fc" id="L17">    public record Decision&lt;E, S&gt;(Estrategia&lt;E, S&gt; estrategia, String motivo) {</span>
+    }
+
+    private final ConfiguracionAdaptativa config;
+<span class="fc" id="L21">    private final Map&lt;String, Estrategia&lt;E, S&gt;&gt; estrategias = new LinkedHashMap&lt;&gt;();   // agenda: nombre de clase -&gt; estrategia ya creada</span>
+
+    /** Crea las estrategias del JSON con Reflection y las guarda en la agenda. Lo llama: el constructor de MotorAdaptativo. */
+<span class="fc" id="L24">    public SelectorEstrategia(ConfiguracionAdaptativa config) {</span>
+<span class="fc" id="L25">        this.config = config;</span>
+<span class="fc bfc" id="L26" title="All 2 branches covered.">        for (String nombre : config.clasesUsadas()) {</span>
+<span class="fc" id="L27">            estrategias.put(nombre, CargadorEstrategias.crear(nombre));</span>
+<span class="fc" id="L28">        }</span>
+<span class="fc" id="L29">    }</span>
+
+    /** Elige: con pocas medidas (minimoMuestras), la por defecto; si no, la primera regla que se cumpla. Lo llama: MotorAdaptativo.procesar(). */
+    public Decision&lt;E, S&gt; elegir(Contexto contexto) {
+<span class="fc" id="L33">        Estrategia&lt;E, S&gt; porDefecto = estrategias.get(config.porDefecto());</span>
+
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        if (contexto.muestras() &lt; config.minimoMuestras()) {</span>
+<span class="fc" id="L36">            return new Decision&lt;&gt;(porDefecto, &quot;Primeros archivos: hasta tener &quot; + config.minimoMuestras()</span>
+<span class="fc" id="L37">                    + &quot; analizados no se compara nada y se usa la estrategia por defecto (van &quot; + contexto.muestras() + &quot;)&quot;);</span>
+        }
+
+<span class="fc bfc" id="L40" title="All 2 branches covered.">        for (Regla regla : config.reglas()) {</span>
+<span class="fc" id="L41">            Estrategia&lt;E, S&gt; candidata = estrategias.get(regla.estrategia());</span>
+<span class="pc bpc" id="L42" title="1 of 4 branches missed.">            if (regla.seCumple(contexto) &amp;&amp; candidata.soporta(contexto)) {</span>
+<span class="fc" id="L43">                return new Decision&lt;&gt;(candidata, regla.motivo() + &quot;. &quot; + medidas(contexto));</span>
+            }
+<span class="fc" id="L45">        }</span>
+<span class="fc" id="L46">        return new Decision&lt;&gt;(porDefecto, &quot;Todo en orden. &quot; + medidas(contexto));</span>
+    }
+
+    /** Escribe el texto con las medidas: &quot;Últimos 5 archivos: ...&quot;. Lo llama: elegir(). */
+    private static String medidas(Contexto c) {
+<span class="fc" id="L51">        return String.format(Locale.ROOT, &quot;Últimos %d archivos: %.0f ms de media cada uno, %.0f %% con errores&quot;,</span>
+<span class="fc" id="L52">                c.muestras(), c.latenciaMediaMs(), c.porcentajeError());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

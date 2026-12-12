@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>Regla.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">adaptive-core</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.adaptacion</a> &gt; <span class="el_source">Regla.java</span></div><h1>Regla.java</h1><pre class="source lang-java linenums">package org.proyecto.adaptacion;
+
+/**
+ * Una regla del JSON: si la métrica pasa del umbral, se usa esa estrategia.
+ * Las crea Gson al leer el JSON; las revisa SelectorEstrategia.elegir().
+ *
+ * @param metrica    qué dato de la ficha mirar: &quot;latencia&quot; o &quot;error&quot;
+ * @param umbral     el límite: en el JSON, 100 (ms) para latencia y 0.05 para error
+ * @param estrategia la clase que se usa si se pasa del límite
+ * @param motivo     el texto que sale en &quot;Por qué ese método&quot;
+ */
+public record Regla(String metrica, double umbral, String estrategia, String motivo) {
+
+    public static final String LATENCIA = &quot;latencia&quot;;
+    public static final String ERROR = &quot;error&quot;;
+
+    /** Revisa que la regla esté bien escrita; si no, el programa avisa al abrir. Lo llama: Gson, al leer el JSON. */
+<span class="fc" id="L18">    public Regla {</span>
+<span class="pc bpc" id="L19" title="1 of 4 branches missed.">        if (!LATENCIA.equals(metrica) &amp;&amp; !ERROR.equals(metrica)) {</span>
+<span class="nc" id="L20">            throw new IllegalArgumentException(&quot;Métrica desconocida en una regla: &quot; + metrica</span>
+                    + &quot; (se espera \&quot;&quot; + LATENCIA + &quot;\&quot; o \&quot;&quot; + ERROR + &quot;\&quot;)&quot;);
+        }
+<span class="pc bpc" id="L23" title="2 of 4 branches missed.">        if (estrategia == null || estrategia.isBlank()) {</span>
+<span class="nc" id="L24">            throw new IllegalArgumentException(&quot;Falta la estrategia en la regla de &quot; + metrica);</span>
+        }
+<span class="fc" id="L26">    }</span>
+
+    /** Dice si la ficha pasa el umbral de esta regla. Lo llama: SelectorEstrategia.elegir(). */
+    public boolean seCumple(Contexto contexto) {
+<span class="fc bfc" id="L30" title="All 2 branches covered.">        double valor = LATENCIA.equals(metrica) ? contexto.latenciaMediaMs() : contexto.tasaError();</span>
+<span class="fc bfc" id="L31" title="All 2 branches covered.">        return valor &gt; umbral;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

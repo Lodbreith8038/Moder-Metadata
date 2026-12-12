@@ -1,0 +1,51 @@
+# Configuración de Doxygen: genera una página web con la documentación del código,
+# a partir de los comentarios /** ... */ de cada clase y de cada método.
+#
+# Para generarla (doxygen y graphviz se instalan una sola vez):
+#   sudo dnf install doxygen graphviz      (en Fedora)
+#   doxygen Doxyfile
+# Resultado: docs/doxygen/html/index.html
+
+# --- El proyecto ---
+PROJECT_NAME           = "Moder-Metadata"
+PROJECT_BRIEF          = "Análisis de metadatos y detección de rastros de IA"
+OUTPUT_DIRECTORY       = docs/doxygen
+OUTPUT_LANGUAGE        = Spanish
+INPUT_ENCODING         = UTF-8
+
+# --- Qué código lee: el de todos los módulos, sin las pruebas ---
+# Doxygen no entiende Scala: LecturaPrecisa (plugins-scala) se documenta con los comentarios de su archivo
+INPUT                  = README.md \
+                         plugin-api/src/main/java \
+                         domain/src/main/java \
+                         adaptive-core/src/main/java \
+                         plugins-java/src/main/java \
+                         persistence/src/main/java \
+                         launcher/src/main/java
+FILE_PATTERNS          = *.java *.md
+RECURSIVE              = YES
+USE_MDFILE_AS_MAINPAGE = README.md
+
+# --- Qué muestra ---
+OPTIMIZE_OUTPUT_JAVA   = YES
+JAVADOC_AUTOBRIEF      = YES
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_PACKAGE        = YES
+EXTRACT_STATIC         = YES
+SOURCE_BROWSER         = YES
+GENERATE_TREEVIEW      = YES
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = NO
+
+# --- Formato: solo la página web ---
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+
+# --- Diagramas de herencia y de uso entre clases (los dibuja graphviz) ---
+HAVE_DOT               = YES
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = YES
+UML_LOOK               = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES

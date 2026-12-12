@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>HistorialDAO.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">persistence</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.persistencia</a> &gt; <span class="el_source">HistorialDAO.java</span></div><h1>HistorialDAO.java</h1><pre class="source lang-java linenums">package org.proyecto.persistencia;
+
+import org.proyecto.analisis.Metadato;
+import org.proyecto.analisis.ResultadoAnalisis;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+
+/**
+ * Guarda y consulta el historial de análisis en SQL Server (CRUD con JDBC).
+ *
+ * Cada archivo analizado es una fila de Historial y sus datos van a Metadatos.
+ * Una copia modificada es otra fila con IdOrigen apuntando al original:
+ * así quedan guardados los metadatos de antes y de después de la modificación.
+ *
+ * Todas las consultas usan PreparedStatement (los &quot;?&quot;), nunca texto pegado:
+ * así un nombre de archivo raro no puede romper ni alterar la consulta (inyección SQL).
+ */
+<span class="fc" id="L32">public class HistorialDAO {</span>
+
+    /** Una fila del historial tal como se lista. */
+<span class="fc" id="L35">    public record Registro(int id, String nombre, String rutaOriginal, String formato, String estrategia,</span>
+                           String motivo, String veredicto, LocalDateTime fecha, Integer idOrigen) {
+    }
+
+    private static final int BYTES_FIRMA = 16;
+
+    // ------------------------------------------------------------------ Crear
+
+    /**
+     * Guarda un análisis y todos sus metadatos. Es &quot;todo o nada&quot;: si falla un metadato,
+     * no queda guardado el registro a medias (transacción).
+     *
+     * @param idOrigen null si es un archivo original; si es una copia modificada, el id del original
+     * @return el IdHistorial asignado
+     */
+    public int guardar(ResultadoAnalisis r, String estrategia, String motivo, long latenciaMs, Integer idOrigen)
+            throws SQLException {
+<span class="fc" id="L52">        String sql = &quot;&quot;&quot;</span>
+                INSERT INTO dbo.Historial (HashSHA256, NombreArchivo, RutaOriginal, TipoFormato, IdFormato,
+                                           FirmaLeidaHex, TamanoBytes, VeredictoIA, Estrategia, Motivo, LatenciaMs, IdOrigen)
+                VALUES (?, ?, ?, ?, (SELECT IdFormato FROM dbo.Formato WHERE Nombre = ?), ?, ?, ?, ?, ?, ?, ?)&quot;&quot;&quot;;
+<span class="fc" id="L56">        try (Connection con = ConexionSQL.conectar()) {</span>
+<span class="fc" id="L57">            con.setAutoCommit(false);</span>
+            try {
+                int id;
+<span class="fc" id="L60">                try (PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {</span>
+<span class="fc" id="L61">                    File archivo = r.archivo();</span>
+<span class="fc" id="L62">                    ps.setString(1, valorDe(r, &quot;Huella SHA-256&quot;));   // solo si la calculó la estrategia precisa</span>
+<span class="fc" id="L63">                    ps.setString(2, recortar(archivo.getName(), 255));</span>
+<span class="fc" id="L64">                    ps.setString(3, recortar(archivo.getAbsolutePath(), 1024));</span>
+<span class="fc" id="L65">                    ps.setString(4, recortar(r.formato(), 20));</span>
+<span class="fc" id="L66">                    ps.setString(5, r.formato());</span>
+<span class="fc" id="L67">                    ps.setString(6, firmaLeida(archivo));</span>
+<span class="fc" id="L68">                    ps.setLong(7, archivo.length());</span>
+<span class="fc" id="L69">                    ps.setString(8, recortar(veredicto(r), 400));</span>
+<span class="fc" id="L70">                    ps.setString(9, recortar(estrategia, 100));</span>
+<span class="fc" id="L71">                    ps.setString(10, recortar(motivo, 300));</span>
+<span class="fc" id="L72">                    ps.setLong(11, latenciaMs);</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">                    if (idOrigen == null) ps.setNull(12, Types.INTEGER); else ps.setInt(12, idOrigen);</span>
+<span class="fc" id="L74">                    ps.executeUpdate();</span>
+<span class="fc" id="L75">                    try (ResultSet claves = ps.getGeneratedKeys()) {</span>
+<span class="fc" id="L76">                        claves.next();</span>
+<span class="fc" id="L77">                        id = claves.getInt(1);</span>
+                    }
+                }
+<span class="fc" id="L80">                try (PreparedStatement ps = con.prepareStatement(</span>
+                        &quot;INSERT INTO dbo.Metadatos (IdHistorial, Grupo, Clave, Valor) VALUES (?, ?, ?, ?)&quot;)) {
+<span class="fc bfc" id="L82" title="All 2 branches covered.">                    for (Metadato m : r.metadatos()) {</span>
+<span class="fc" id="L83">                        ps.setInt(1, id);</span>
+<span class="fc" id="L84">                        ps.setString(2, recortar(m.grupo(), 50));</span>
+<span class="fc" id="L85">                        ps.setString(3, recortar(m.clave(), 200));</span>
+<span class="fc" id="L86">                        ps.setString(4, recortar(m.valor(), 4000));</span>
+<span class="fc" id="L87">                        ps.addBatch();                              // se envían todos juntos: mucho más rápido</span>
+<span class="fc" id="L88">                    }</span>
+<span class="fc" id="L89">                    ps.executeBatch();</span>
+                }
+<span class="fc" id="L91">                con.commit();</span>
+<span class="fc" id="L92">                return id;</span>
+<span class="nc" id="L93">            } catch (SQLException e) {</span>
+<span class="nc" id="L94">                con.rollback();</span>
+<span class="nc" id="L95">                throw e;</span>
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Leer
+
+    /** Los últimos registros, del más nuevo al más antiguo. */
+    public List&lt;Registro&gt; listar(int maximo) throws SQLException {
+<span class="fc" id="L104">        String sql = &quot;&quot;&quot;</span>
+                SELECT TOP (?) IdHistorial, NombreArchivo, RutaOriginal, TipoFormato, Estrategia,
+                               Motivo, VeredictoIA, Fecha, IdOrigen
+                FROM dbo.Historial ORDER BY IdHistorial DESC&quot;&quot;&quot;;
+<span class="fc" id="L108">        List&lt;Registro&gt; registros = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L109">        try (Connection con = ConexionSQL.conectar(); PreparedStatement ps = con.prepareStatement(sql)) {</span>
+<span class="fc" id="L110">            ps.setInt(1, maximo);</span>
+<span class="fc" id="L111">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">                while (rs.next()) {</span>
+<span class="fc" id="L113">                    Timestamp fecha = rs.getTimestamp(&quot;Fecha&quot;);</span>
+<span class="fc" id="L114">                    int numeroOrigen = rs.getInt(&quot;IdOrigen&quot;);</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">                    Integer origen = rs.wasNull() ? null : numeroOrigen;   // wasNull se pregunta justo después de leerla</span>
+<span class="fc" id="L116">                    registros.add(new Registro(rs.getInt(&quot;IdHistorial&quot;), rs.getString(&quot;NombreArchivo&quot;),</span>
+<span class="fc" id="L117">                            rs.getString(&quot;RutaOriginal&quot;), rs.getString(&quot;TipoFormato&quot;), rs.getString(&quot;Estrategia&quot;),</span>
+<span class="fc" id="L118">                            rs.getString(&quot;Motivo&quot;), rs.getString(&quot;VeredictoIA&quot;),</span>
+<span class="pc bpc" id="L119" title="1 of 2 branches missed.">                            fecha == null ? null : fecha.toLocalDateTime(), origen));</span>
+<span class="fc" id="L120">                }</span>
+            }
+        }
+<span class="fc" id="L123">        return registros;</span>
+    }
+
+    /** Los metadatos guardados de un registro (por ejemplo, el &quot;antes&quot; o el &quot;después&quot; de una modificación). */
+    public List&lt;Metadato&gt; metadatosDe(int idHistorial) throws SQLException {
+<span class="fc" id="L128">        List&lt;Metadato&gt; datos = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L129">        try (Connection con = ConexionSQL.conectar(); PreparedStatement ps = con.prepareStatement(</span>
+                &quot;SELECT Grupo, Clave, Valor FROM dbo.Metadatos WHERE IdHistorial = ? ORDER BY IdMetadato&quot;)) {
+<span class="fc" id="L131">            ps.setInt(1, idHistorial);</span>
+<span class="fc" id="L132">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc bfc" id="L133" title="All 2 branches covered.">                while (rs.next()) datos.add(new Metadato(rs.getString(1), rs.getString(2), rs.getString(3)));</span>
+            }
+        }
+<span class="fc" id="L136">        return datos;</span>
+    }
+
+    // ------------------------------------------------------------------ Actualizar
+
+    /** Cambia la ruta guardada, por ejemplo si el archivo se movió de carpeta. */
+    public boolean actualizarRuta(int idHistorial, String nuevaRuta) throws SQLException {
+<span class="fc" id="L143">        try (Connection con = ConexionSQL.conectar(); PreparedStatement ps = con.prepareStatement(</span>
+                &quot;UPDATE dbo.Historial SET RutaOriginal = ? WHERE IdHistorial = ?&quot;)) {
+<span class="fc" id="L145">            ps.setString(1, recortar(nuevaRuta, 1024));</span>
+<span class="fc" id="L146">            ps.setInt(2, idHistorial);</span>
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">            return ps.executeUpdate() == 1;</span>
+        }
+    }
+
+    // ------------------------------------------------------------------ Borrar
+
+    /**
+     * Borra un registro. Sus metadatos se borran solos (ON DELETE CASCADE).
+     * Si tenía copias modificadas, esas copias se quedan, pero ya sin original.
+     */
+    public boolean borrar(int idHistorial) throws SQLException {
+<span class="fc" id="L158">        try (Connection con = ConexionSQL.conectar()) {</span>
+<span class="fc" id="L159">            con.setAutoCommit(false);</span>
+<span class="fc" id="L160">            try (PreparedStatement soltarCopias = con.prepareStatement(</span>
+                         &quot;UPDATE dbo.Historial SET IdOrigen = NULL WHERE IdOrigen = ?&quot;);
+<span class="fc" id="L162">                 PreparedStatement borrar = con.prepareStatement(</span>
+                         &quot;DELETE FROM dbo.Historial WHERE IdHistorial = ?&quot;)) {
+<span class="fc" id="L164">                soltarCopias.setInt(1, idHistorial);</span>
+<span class="fc" id="L165">                soltarCopias.executeUpdate();</span>
+<span class="fc" id="L166">                borrar.setInt(1, idHistorial);</span>
+<span class="pc bpc" id="L167" title="1 of 2 branches missed.">                boolean borrado = borrar.executeUpdate() == 1;</span>
+<span class="fc" id="L168">                con.commit();</span>
+<span class="fc" id="L169">                return borrado;</span>
+<span class="nc" id="L170">            } catch (SQLException e) {</span>
+<span class="nc" id="L171">                con.rollback();</span>
+<span class="nc" id="L172">                throw e;</span>
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ ayudas
+
+    /** Los primeros bytes del archivo en hexadecimal (&quot;89 50 4E 47 ...&quot;): la firma que se leyó de verdad. */
+    private static String firmaLeida(File archivo) {
+<span class="fc" id="L181">        try (InputStream in = new FileInputStream(archivo)) {</span>
+<span class="fc" id="L182">            return HexFormat.ofDelimiter(&quot; &quot;).withUpperCase().formatHex(in.readNBytes(BYTES_FIRMA));</span>
+<span class="nc" id="L183">        } catch (IOException e) {</span>
+<span class="nc" id="L184">            return null;</span>
+        }
+    }
+
+    private static String veredicto(ResultadoAnalisis r) {
+<span class="pc bpc" id="L189" title="1 of 2 branches missed.">        if (r.tieneError()) return &quot;Error: &quot; + r.error();</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (!r.veredicto().hayEvidencia()) return &quot;Sin evidencia de IA&quot;;</span>
+<span class="fc" id="L191">        return String.join(&quot;; &quot;, r.veredicto().pistas());</span>
+    }
+
+    private static String valorDe(ResultadoAnalisis r, String clave) {
+<span class="fc" id="L195">        return r.metadatos().stream().filter(m -&gt; m.clave().equals(clave)).map(Metadato::valor).findFirst().orElse(null);</span>
+    }
+
+    /** Las columnas tienen un largo máximo: se recorta para que nunca falle por un texto muy largo. */
+    private static String recortar(String texto, int maximo) {
+<span class="pc bpc" id="L200" title="2 of 4 branches missed.">        return texto == null || texto.length() &lt;= maximo ? texto : texto.substring(0, maximo);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

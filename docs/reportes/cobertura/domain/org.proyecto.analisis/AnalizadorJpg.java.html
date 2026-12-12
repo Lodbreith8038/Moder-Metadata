@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>AnalizadorJpg.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">AnalizadorJpg.java</span></div><h1>AnalizadorJpg.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Lee la metadata de un archivo JPG / JPEG.
+ *
+ * Un JPG es una serie de bloques llamados &quot;segmentos&quot;. Cada segmento empieza con:
+ *   [0xFF] [tipo 1 byte] [longitud 2 bytes] [datos]
+ * La longitud incluye sus propios 2 bytes.
+ *
+ * Segmentos que nos interesan:
+ *   FFE0 = APP0 / JFIF  -&gt; resolución (DPI)
+ *   FFE1 = APP1         -&gt; EXIF (cámara, fechas, autor, GPS) o XMP
+ *   FFEB = APP11        -&gt; manifiesto C2PA (Content Credentials)
+ *   FFFE = COM          -&gt; comentario de texto
+ *   FFC0 / FFC2 = SOF   -&gt; ancho y alto
+ *   FFDA = SOS          -&gt; aquí empieza la imagen comprimida, dejamos de leer
+ */
+<span class="fc" id="L28">public class AnalizadorJpg extends AnalizadorBase {</span>
+
+    private static final String GRUPO = &quot;JPG&quot;;
+<span class="fc" id="L31">    private static final byte[] CABECERA_XMP = &quot;http://ns.adobe.com/xap/1.0/\0&quot;.getBytes(StandardCharsets.US_ASCII);</span>
+
+    @Override
+    public String formato() {
+<span class="fc" id="L35">        return &quot;JPG&quot;;</span>
+    }
+
+    /** Todo JPG empieza con FF D8 FF */
+    @Override
+    protected byte[] firma() {
+<span class="fc" id="L41">        return new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};</span>
+    }
+
+    @Override
+    protected void leerContenido(File archivo, List&lt;Metadato&gt; datos) throws IOException {
+<span class="fc" id="L46">        ByteArrayOutputStream c2pa = new ByteArrayOutputStream();   // el C2PA puede venir partido en varios APP11</span>
+
+<span class="fc" id="L48">        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(archivo)))) {</span>
+<span class="pc bpc" id="L49" title="2 of 4 branches missed.">            if (in.readUnsignedByte() != 0xFF || in.readUnsignedByte() != 0xD8) {</span>
+<span class="nc" id="L50">                throw new IOException(&quot;El archivo no es un JPG&quot;);</span>
+            }
+
+            while (true) {
+<span class="pc bpc" id="L54" title="1 of 2 branches missed.">                if (in.readUnsignedByte() != 0xFF) throw new IOException(&quot;JPG dañado: se esperaba 0xFF&quot;);</span>
+
+<span class="fc" id="L56">                int tipo = in.readUnsignedByte();</span>
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">                while (tipo == 0xFF) tipo = in.readUnsignedByte();   // a veces hay FF de relleno</span>
+
+<span class="pc bpc" id="L59" title="1 of 4 branches missed.">                if (tipo == 0xDA || tipo == 0xD9) break;             // empieza la imagen o fin: paramos</span>
+
+<span class="fc" id="L61">                int longitud = in.readUnsignedShort();</span>
+<span class="fc bfc" id="L62" title="All 2 branches covered.">                if (longitud &lt; 2) throw new IOException(&quot;JPG dañado: segmento con longitud inválida&quot;);</span>
+<span class="fc" id="L63">                byte[] contenido = in.readNBytes(longitud - 2);</span>
+
+<span class="pc bpc" id="L65" title="2 of 6 branches missed.">                switch (tipo) {</span>
+<span class="fc" id="L66">                    case 0xE0 -&gt; leerJFIF(contenido, datos);</span>
+<span class="fc" id="L67">                    case 0xE1 -&gt; leerAPP1(contenido, datos);</span>
+<span class="nc" id="L68">                    case 0xEB -&gt; juntarC2pa(contenido, c2pa);</span>
+<span class="nc" id="L69">                    case 0xFE -&gt; datos.add(new Metadato(GRUPO, &quot;Comentario&quot;,</span>
+<span class="nc" id="L70">                            new String(contenido, StandardCharsets.UTF_8).trim()));</span>
+<span class="fc" id="L71">                    case 0xC0, 0xC1, 0xC2 -&gt; leerTamano(tipo, contenido, datos);</span>
+                }
+<span class="fc" id="L73">            }</span>
+        } finally {
+            // Aunque el archivo esté cortado, leemos el C2PA que se alcanzó a juntar
+<span class="pc bpc" id="L76" title="1 of 2 branches missed.">            if (c2pa.size() &gt; 0) LectorC2pa.leer(c2pa.toByteArray(), datos);</span>
+        }
+<span class="fc" id="L78">    }</span>
+
+    /** APP1 puede ser EXIF (&quot;Exif\0\0&quot; + TIFF) o XMP (&quot;http://ns.adobe.com/xap/1.0/\0&quot; + XML). */
+    private static void leerAPP1(byte[] c, List&lt;Metadato&gt; datos) {
+<span class="pc bpc" id="L82" title="5 of 10 branches missed.">        if (c.length &gt; 6 &amp;&amp; c[0] == 'E' &amp;&amp; c[1] == 'x' &amp;&amp; c[2] == 'i' &amp;&amp; c[3] == 'f') {</span>
+<span class="fc" id="L83">            LectorExif.leer(c, 6, datos);</span>
+<span class="nc bnc" id="L84" title="All 2 branches missed.">        } else if (c.length &gt; CABECERA_XMP.length</span>
+<span class="nc bnc" id="L85" title="All 2 branches missed.">                &amp;&amp; Arrays.equals(Arrays.copyOf(c, CABECERA_XMP.length), CABECERA_XMP)) {</span>
+<span class="nc" id="L86">            String xml = new String(c, CABECERA_XMP.length, c.length - CABECERA_XMP.length, StandardCharsets.UTF_8);</span>
+<span class="nc" id="L87">            LectorXmp.leer(xml, datos);</span>
+        }
+<span class="fc" id="L89">    }</span>
+
+    /** APP11 con JUMBF: &quot;JP&quot; + instancia (2) + número de secuencia (4) + caja JUMBF. */
+    private static void juntarC2pa(byte[] c, ByteArrayOutputStream c2pa) {
+<span class="nc bnc" id="L93" title="All 6 branches missed.">        if (c.length &lt; 8 || c[0] != 'J' || c[1] != 'P') return;</span>
+<span class="nc" id="L94">        c2pa.write(c, 8, c.length - 8);</span>
+<span class="nc" id="L95">    }</span>
+
+    /** SOF: alto, ancho y número de canales de color. */
+    private static void leerTamano(int tipo, byte[] c, List&lt;Metadato&gt; datos) {
+<span class="pc bpc" id="L99" title="1 of 2 branches missed.">        if (c.length &lt; 6) return;</span>
+<span class="fc" id="L100">        int alto = ((c[1] &amp; 0xFF) &lt;&lt; 8) | (c[2] &amp; 0xFF);</span>
+<span class="fc" id="L101">        int ancho = ((c[3] &amp; 0xFF) &lt;&lt; 8) | (c[4] &amp; 0xFF);</span>
+<span class="fc" id="L102">        int canales = c[5] &amp; 0xFF;</span>
+
+<span class="fc" id="L104">        datos.add(new Metadato(GRUPO, &quot;Ancho&quot;, ancho + &quot; px&quot;));</span>
+<span class="fc" id="L105">        datos.add(new Metadato(GRUPO, &quot;Alto&quot;, alto + &quot; px&quot;));</span>
+<span class="fc" id="L106">        datos.add(new Metadato(GRUPO, &quot;Tipo de color&quot;,</span>
+<span class="pc bpc" id="L107" title="2 of 4 branches missed.">                canales == 1 ? &quot;Escala de grises&quot; : canales == 3 ? &quot;Color (YCbCr)&quot; : canales + &quot; canales&quot;));</span>
+<span class="pc bpc" id="L108" title="1 of 2 branches missed.">        datos.add(new Metadato(GRUPO, &quot;Codificación&quot;, tipo == 0xC2 ? &quot;Progresiva&quot; : &quot;Básica (baseline)&quot;));</span>
+<span class="fc" id="L109">    }</span>
+
+    /** APP0 / JFIF: resolución. */
+    private static void leerJFIF(byte[] c, List&lt;Metadato&gt; datos) {
+<span class="pc bpc" id="L113" title="5 of 10 branches missed.">        if (c.length &lt; 12 || c[0] != 'J' || c[1] != 'F' || c[2] != 'I' || c[3] != 'F') return;</span>
+<span class="fc" id="L114">        int unidad = c[7];                                    // 1 = puntos por pulgada, 2 = por cm</span>
+<span class="fc" id="L115">        int x = ((c[8] &amp; 0xFF) &lt;&lt; 8) | (c[9] &amp; 0xFF);</span>
+<span class="pc bpc" id="L116" title="1 of 2 branches missed.">        if (unidad == 1) datos.add(new Metadato(GRUPO, &quot;Resolución&quot;, x + &quot; DPI&quot;));</span>
+<span class="pc bpc" id="L117" title="1 of 2 branches missed.">        if (unidad == 2) datos.add(new Metadato(GRUPO, &quot;Resolución&quot;, Math.round(x * 2.54) + &quot; DPI&quot;));</span>
+<span class="fc" id="L118">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

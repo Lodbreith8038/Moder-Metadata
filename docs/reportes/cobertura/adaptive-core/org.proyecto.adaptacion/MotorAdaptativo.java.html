@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>MotorAdaptativo.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">adaptive-core</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.adaptacion</a> &gt; <span class="el_source">MotorAdaptativo.java</span></div><h1>MotorAdaptativo.java</h1><pre class="source lang-java linenums">package org.proyecto.adaptacion;
+
+import java.util.function.Predicate;
+
+/**
+ * Conecta todo. Por cada archivo: pide la ficha al Monitor, el Selector elige la estrategia,
+ * la estrategia analiza y el resultado vuelve al Monitor. Lo crea VentanaLote.crearMotor().
+ *
+ * @param &lt;E&gt; entrada: el File que se analiza
+ * @param &lt;S&gt; salida: el ResultadoAnalisis
+ */
+public class MotorAdaptativo&lt;E, S&gt; {
+
+    /**
+     * Lo que pasó con un archivo. Lo crea procesar(); lo lee VentanaLote.analizarYGuardar().
+     *
+     * @param resultado lo que devolvió la estrategia (valor, cuál fue y cuánto tardó)
+     * @param motivo    por qué se eligió esa estrategia
+     * @param contexto  las medidas que había al decidir
+     */
+<span class="fc" id="L21">    public record Paso&lt;S&gt;(Resultado&lt;S&gt; resultado, String motivo, Contexto contexto) {</span>
+    }
+
+    private final Monitor&lt;S&gt; monitor;
+    private final SelectorEstrategia&lt;E, S&gt; selector;
+
+    /** Crea el Monitor y el Selector con los datos del JSON. Lo llama: VentanaLote.crearMotor(). */
+<span class="fc" id="L28">    public MotorAdaptativo(ConfiguracionAdaptativa config, Predicate&lt;Resultado&lt;S&gt;&gt; esFallo) {</span>
+<span class="fc" id="L29">        this.monitor = new Monitor&lt;&gt;(config.ventana(), esFallo);</span>
+<span class="fc" id="L30">        this.selector = new SelectorEstrategia&lt;&gt;(config);</span>
+<span class="fc" id="L31">    }</span>
+
+    /** Analiza un archivo en 4 pasos: medir, elegir, ejecutar y registrar. Lo llama: VentanaLote.analizarYGuardar(), una vez por archivo. */
+    public Paso&lt;S&gt; procesar(E entrada) {
+<span class="fc" id="L35">        Contexto contexto = monitor.contexto();</span>
+<span class="fc" id="L36">        SelectorEstrategia.Decision&lt;E, S&gt; decision = selector.elegir(contexto);</span>
+<span class="fc" id="L37">        Resultado&lt;S&gt; resultado = decision.estrategia().ejecutar(entrada);</span>
+<span class="fc" id="L38">        monitor.registrar(resultado);</span>
+<span class="fc" id="L39">        return new Paso&lt;&gt;(resultado, decision.motivo(), contexto);</span>
+    }
+
+    /** Reinicia las medidas del Monitor. Lo llama: VentanaLote.limpiar(), con el botón &quot;Limpiar lista&quot;. */
+    public void reiniciar() {
+<span class="nc" id="L44">        monitor.reiniciar();</span>
+<span class="nc" id="L45">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

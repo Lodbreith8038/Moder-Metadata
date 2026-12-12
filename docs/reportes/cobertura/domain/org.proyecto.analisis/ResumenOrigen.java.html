@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>ResumenOrigen.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">ResumenOrigen.java</span></div><h1>ResumenOrigen.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Stream;
+
+/**
+ * Resumen para personas: con qué programa se creó el archivo, cuándo, y si se modificó después.
+ *
+ * Usa sobre todo datos guardados DENTRO del archivo. Las fechas del sistema (grupo &quot;Archivo&quot;)
+ * cambian cada vez que el archivo se copia o se descarga, así que solo se usan para la fecha
+ * de creación cuando el archivo no guarda ninguna.
+ *
+ * @param creadoCon     programa o cámara que creó el archivo
+ * @param fechaCreacion fecha guardada dentro del archivo
+ * @param modificado    true si hay señales de que se editó después de crearse
+ * @param modificadoCon programa con el que se editó (si modificado es true)
+ */
+<span class="fc" id="L21">public record ResumenOrigen(String creadoCon, String fechaCreacion, boolean modificado, String modificadoCon) {</span>
+
+    private static final String NO_CONSTA = &quot;No consta en el archivo&quot;;
+
+    public static ResumenOrigen de(List&lt;Metadato&gt; datos) {
+        // &quot;grupo/clave&quot; en minúsculas -&gt; valor; así &quot;PDF/Creator&quot; (programa) no se confunde con &quot;Office/creator&quot; (persona)
+<span class="fc" id="L27">        Map&lt;String, String&gt; d = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L28" title="All 2 branches covered.">        for (Metadato m : datos) {</span>
+<span class="fc" id="L29">            d.putIfAbsent((m.grupo() + &quot;/&quot; + m.clave()).toLowerCase(Locale.ROOT), m.valor());</span>
+<span class="fc" id="L30">        }</span>
+
+<span class="fc" id="L32">        String camara = unir(d.get(&quot;exif/marca de cámara&quot;), d.get(&quot;exif/modelo de cámara&quot;));</span>
+<span class="fc" id="L33">        String creadoCon = primero(</span>
+<span class="fc" id="L34">                programaDeIA(d),</span>
+<span class="fc" id="L35">                d.get(&quot;office/application&quot;),</span>
+<span class="fc" id="L36">                programaDePdf(d.get(&quot;pdf/creator&quot;), d.get(&quot;pdf/producer&quot;)),</span>
+<span class="pc bpc" id="L37" title="1 of 2 branches missed.">                camara == null ? null : &quot;Cámara &quot; + camara,</span>
+<span class="fc" id="L38">                d.get(&quot;c2pa/generador&quot;),</span>
+<span class="fc" id="L39">                d.get(&quot;xmp/creatortool&quot;),</span>
+<span class="fc" id="L40">                d.get(&quot;exif/software&quot;), d.get(&quot;texto png/software&quot;));</span>
+
+<span class="fc" id="L42">        String fecha = primero(</span>
+<span class="fc" id="L43">                d.get(&quot;exif/fecha original&quot;), d.get(&quot;xmp/createdate&quot;), d.get(&quot;pdf/creationdate&quot;),</span>
+<span class="fc" id="L44">                d.get(&quot;office/created&quot;), d.get(&quot;texto png/creation time&quot;),</span>
+                // Si el archivo no la guarda, la más antigua de las fechas del sistema: un archivo
+                // no se puede modificar antes de crearse, así que es la más cercana a su origen
+<span class="fc" id="L47">                masAntigua(d.get(&quot;archivo/fecha de creación&quot;), d.get(&quot;archivo/fecha de modificación&quot;)));</span>
+
+        // ¿Modificado? Se compara la fecha de creación con la de la última modificación que guarda cada formato
+<span class="fc" id="L50">        String editor = null;</span>
+<span class="fc" id="L51">        boolean modificado = true;</span>
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">        if (distintas(d.get(&quot;office/created&quot;), d.get(&quot;office/modified&quot;))) {</span>
+<span class="nc" id="L53">            editor = d.get(&quot;office/application&quot;);</span>
+<span class="pc bpc" id="L54" title="1 of 2 branches missed.">        } else if (distintas(d.get(&quot;pdf/creationdate&quot;), d.get(&quot;pdf/moddate&quot;))) {</span>
+<span class="nc" id="L55">            editor = d.get(&quot;pdf/producer&quot;);</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        } else if (distintas(d.get(&quot;exif/fecha original&quot;), d.get(&quot;exif/fecha de modificación&quot;))) {</span>
+<span class="fc" id="L57">            editor = primero(d.get(&quot;exif/software&quot;), d.get(&quot;xmp/creatortool&quot;));</span>
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">        } else if (distintas(d.get(&quot;xmp/createdate&quot;), d.get(&quot;xmp/modifydate&quot;))) {</span>
+<span class="nc" id="L59">            editor = d.get(&quot;xmp/creatortool&quot;);</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">        } else if (d.getOrDefault(&quot;c2pa/digitalsourcetype&quot;, &quot;&quot;).startsWith(&quot;composite&quot;)) {</span>
+<span class="nc" id="L61">            editor = d.get(&quot;c2pa/generador&quot;);             // C2PA dice &quot;foto real editada con IA&quot;</span>
+        } else {
+<span class="fc" id="L63">            modificado = false;</span>
+        }
+
+<span class="fc" id="L66">        return new ResumenOrigen(</span>
+<span class="pc bpc" id="L67" title="1 of 2 branches missed.">                creadoCon == null ? NO_CONSTA : legible(creadoCon),</span>
+<span class="pc bpc" id="L68" title="1 of 2 branches missed.">                fecha == null ? NO_CONSTA : normalizar(fecha),</span>
+                modificado,
+<span class="pc bpc" id="L70" title="1 of 4 branches missed.">                modificado &amp;&amp; editor == null ? &quot;No consta con qué programa&quot; : legible(editor));</span>
+    }
+
+    /** Deja el nombre del programa como lo diría una persona. */
+    private static String legible(String programa) {
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        if (programa == null) return null;</span>
+<span class="pc bpc" id="L76" title="1 of 2 branches missed.">        if (programa.startsWith(&quot;Mozilla/&quot;)) {                       // PDF impreso desde un navegador</span>
+<span class="nc bnc" id="L77" title="All 2 branches missed.">            String navegador = programa.contains(&quot;Edg/&quot;) ? &quot;Microsoft Edge&quot;</span>
+<span class="nc bnc" id="L78" title="All 2 branches missed.">                    : programa.contains(&quot;Firefox/&quot;) ? &quot;Firefox&quot;</span>
+<span class="nc bnc" id="L79" title="All 2 branches missed.">                    : programa.contains(&quot;Chrome/&quot;) ? &quot;Google Chrome&quot; : &quot;un navegador web&quot;;</span>
+<span class="nc" id="L80">            return navegador + &quot; (página guardada como PDF)&quot;;</span>
+        }
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">        if (programa.contains(&quot;$&quot;)) {                                // LibreOffice/26.2.7.3$Linux... -&gt; LibreOffice 26.2.7.3</span>
+<span class="nc" id="L83">            programa = programa.substring(0, programa.indexOf('$')).replace('/', ' ');</span>
+        }
+<span class="fc" id="L85">        return programa.replaceAll(&quot;\\s*[\\[(]https?://[^\\])]*[\\])]&quot;, &quot;&quot;).trim();   // quita direcciones web</span>
+    }
+
+    /** Los generadores de imágenes con IA no escriben &quot;Software&quot;: se reconocen por los datos que guardan. */
+    private static String programaDeIA(Map&lt;String, String&gt; d) {
+<span class="pc bpc" id="L90" title="2 of 4 branches missed.">        if (d.containsKey(&quot;texto png/workflow&quot;) || d.getOrDefault(&quot;texto png/prompt&quot;, &quot;&quot;).startsWith(&quot;{&quot;)) return &quot;ComfyUI&quot;;</span>
+<span class="pc bpc" id="L91" title="1 of 2 branches missed.">        if (d.getOrDefault(&quot;texto png/parameters&quot;, &quot;&quot;).contains(&quot;Steps:&quot;)</span>
+<span class="pc bpc" id="L92" title="1 of 2 branches missed.">                || d.getOrDefault(&quot;exif/comentario de usuario&quot;, &quot;&quot;).contains(&quot;Steps:&quot;)) return &quot;Stable Diffusion (AUTOMATIC1111 / Forge)&quot;;</span>
+<span class="pc bpc" id="L93" title="1 of 2 branches missed.">        if (Stream.of(&quot;invokeai_metadata&quot;, &quot;sd-metadata&quot;, &quot;dream&quot;).anyMatch(k -&gt; d.containsKey(&quot;texto png/&quot; + k))) return &quot;InvokeAI&quot;;</span>
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">        if (d.getOrDefault(&quot;texto png/comment&quot;, &quot;&quot;).contains(&quot;\&quot;sampler\&quot;&quot;)) return &quot;NovelAI&quot;;</span>
+<span class="fc" id="L95">        return null;</span>
+    }
+
+    /** PDF: &quot;Creator&quot; es el programa del documento y &quot;Producer&quot; el que hizo el PDF. Ej.: &quot;Writer (LibreOffice 26.2)&quot;. */
+    private static String programaDePdf(String creator, String producer) {
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">        if (creator == null) return producer;</span>
+<span class="nc bnc" id="L101" title="All 4 branches missed.">        if (producer == null || producer.contains(creator)) return creator;</span>
+<span class="nc" id="L102">        return creator + &quot; (&quot; + producer + &quot;)&quot;;</span>
+    }
+
+    private static boolean distintas(String fecha1, String fecha2) {
+<span class="pc bpc" id="L106" title="1 of 6 branches missed.">        return fecha1 != null &amp;&amp; fecha2 != null &amp;&amp; !normalizar(fecha1).equals(normalizar(fecha2));</span>
+    }
+
+    /** Todas las fechas al mismo formato: &quot;2023:11:05 14:30:00&quot; o &quot;2023-11-05T14:30:00Z&quot; -&gt; &quot;2023-11-05 14:30:00&quot; */
+    private static String normalizar(String s) {
+<span class="fc" id="L111">        s = s.trim();</span>
+<span class="pc bpc" id="L112" title="2 of 4 branches missed.">        if (s.length() &lt; 10 || !s.substring(0, 4).chars().allMatch(Character::isDigit)) return s;</span>
+<span class="fc" id="L113">        String fecha = s.substring(0, 10).replace(':', '-');</span>
+<span class="pc bpc" id="L114" title="4 of 6 branches missed.">        boolean conHora = s.length() &gt;= 19 &amp;&amp; (s.charAt(10) == ' ' || s.charAt(10) == 'T');</span>
+<span class="pc bpc" id="L115" title="1 of 2 branches missed.">        return conHora ? fecha + &quot; &quot; + s.substring(11, 19) : fecha;</span>
+    }
+
+    /** Las dos vienen como &quot;2026-11-02 19:18:43&quot;: comparadas como texto, la menor es la más antigua. */
+    private static String masAntigua(String fecha1, String fecha2) {
+<span class="pc bpc" id="L120" title="1 of 2 branches missed.">        if (fecha1 == null) return fecha2;</span>
+<span class="pc bpc" id="L121" title="1 of 2 branches missed.">        if (fecha2 == null) return fecha1;</span>
+<span class="pc bpc" id="L122" title="1 of 2 branches missed.">        return fecha1.compareTo(fecha2) &lt;= 0 ? fecha1 : fecha2;</span>
+    }
+
+    private static String primero(String... valores) {
+<span class="pc bpc" id="L126" title="2 of 6 branches missed.">        for (String v : valores) if (v != null &amp;&amp; !v.isBlank()) return v.trim();</span>
+<span class="nc" id="L127">        return null;</span>
+    }
+
+    private static String unir(String marca, String modelo) {
+<span class="pc bpc" id="L131" title="1 of 2 branches missed.">        if (marca == null) return modelo;</span>
+<span class="pc bpc" id="L132" title="3 of 6 branches missed.">        if (modelo == null || modelo.startsWith(marca)) return modelo == null ? marca : modelo;  // &quot;Canon&quot; + &quot;Canon EOS R6&quot;</span>
+<span class="nc" id="L133">        return marca + &quot; &quot; + modelo;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

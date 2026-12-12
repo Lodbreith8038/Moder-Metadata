@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>LectorExif.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">LectorExif.java</span></div><h1>LectorExif.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Lee un bloque EXIF. Lo usan el JPG (segmento APP1) y el PNG (chunk eXIf).
+ *
+ * EXIF por dentro es una cabecera TIFF + tablas de etiquetas (IFD):
+ *   &quot;II&quot; = Intel (little-endian, el byte menor primero)
+ *   &quot;MM&quot; = Motorola (big-endian, el byte mayor primero)
+ * Cada etiqueta ocupa 12 bytes: [número 2] [tipo 2] [cantidad 4] [valor o posición 4]
+ */
+final class LectorExif {
+
+    private static final String GRUPO = &quot;EXIF&quot;;
+
+    // Etiquetas EXIF que mostramos (número -&gt; nombre)
+<span class="fc" id="L22">    private static final Map&lt;Integer, String&gt; ETIQUETAS = Map.ofEntries(</span>
+<span class="fc" id="L23">            Map.entry(0x010E, &quot;Descripción&quot;),</span>
+<span class="fc" id="L24">            Map.entry(0x010F, &quot;Marca de cámara&quot;),</span>
+<span class="fc" id="L25">            Map.entry(0x0110, &quot;Modelo de cámara&quot;),</span>
+<span class="fc" id="L26">            Map.entry(0x0112, &quot;Orientación&quot;),</span>
+<span class="fc" id="L27">            Map.entry(0x0131, &quot;Software&quot;),</span>
+<span class="fc" id="L28">            Map.entry(0x0132, &quot;Fecha de modificación&quot;),</span>
+<span class="fc" id="L29">            Map.entry(0x013B, &quot;Autor&quot;),</span>
+<span class="fc" id="L30">            Map.entry(0x8298, &quot;Copyright&quot;),</span>
+<span class="fc" id="L31">            Map.entry(0x829A, &quot;Tiempo de exposición&quot;),</span>
+<span class="fc" id="L32">            Map.entry(0x829D, &quot;Apertura&quot;),</span>
+<span class="fc" id="L33">            Map.entry(0x8827, &quot;ISO&quot;),</span>
+<span class="fc" id="L34">            Map.entry(0x9003, &quot;Fecha original&quot;),</span>
+<span class="fc" id="L35">            Map.entry(0x9004, &quot;Fecha de digitalización&quot;),</span>
+<span class="fc" id="L36">            Map.entry(0x920A, &quot;Distancia focal&quot;),</span>
+<span class="fc" id="L37">            Map.entry(0x9286, &quot;Comentario de usuario&quot;),</span>
+<span class="fc" id="L38">            Map.entry(0xA434, &quot;Objetivo&quot;)</span>
+    );
+
+    private static final int PUNTERO_EXIF = 0x8769;  // apunta a la tabla con los datos de la foto
+    private static final int PUNTERO_GPS = 0x8825;   // apunta a la tabla del GPS
+
+    // Tipos de dato de TIFF que sabemos leer
+    private static final int TEXTO = 2, CORTO = 3, LARGO = 4, RACIONAL = 5, SIN_TIPO = 7;
+
+    private LectorExif() {
+    }
+
+    /**
+     * @param c     bytes que contienen el EXIF
+     * @param tiff  posición donde empieza la cabecera TIFF (&quot;II&quot; o &quot;MM&quot;)
+     */
+    static void leer(byte[] c, int tiff, List&lt;Metadato&gt; datos) {
+<span class="pc bpc" id="L55" title="1 of 2 branches missed.">        if (c.length &lt; tiff + 8) return;</span>
+<span class="pc bpc" id="L56" title="1 of 2 branches missed.">        boolean intel = c[tiff] == 'I';</span>
+        try {
+<span class="fc" id="L58">            int primeraTabla = leerEntero(c, tiff + 4, intel);</span>
+<span class="fc" id="L59">            Punteros p = leerTabla(c, tiff, tiff + primeraTabla, intel, datos);</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">            if (p.exif &gt; 0) leerTabla(c, tiff, tiff + p.exif, intel, datos);</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">            if (p.gps &gt; 0) leerGps(c, tiff, tiff + p.gps, intel, datos);</span>
+<span class="nc" id="L62">        } catch (IndexOutOfBoundsException e) {</span>
+            // EXIF mal formado: mostramos lo que se pudo leer y seguimos
+<span class="nc" id="L64">            datos.add(new Metadato(&quot;Aviso&quot;, &quot;EXIF&quot;, &quot;El bloque EXIF está dañado; se leyó solo una parte&quot;));</span>
+<span class="fc" id="L65">        }</span>
+<span class="fc" id="L66">    }</span>
+
+<span class="fc" id="L68">    private record Punteros(int exif, int gps) {</span>
+    }
+
+    private static Punteros leerTabla(byte[] c, int tiff, int pos, boolean intel, List&lt;Metadato&gt; datos) {
+<span class="fc" id="L72">        int punteroExif = 0, punteroGps = 0;</span>
+<span class="fc" id="L73">        int cantidad = leerCorto(c, pos, intel);</span>
+
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        for (int i = 0; i &lt; cantidad; i++) {</span>
+<span class="fc" id="L76">            int e = pos + 2 + i * 12;</span>
+<span class="fc" id="L77">            int numero = leerCorto(c, e, intel);</span>
+<span class="fc" id="L78">            int tipo = leerCorto(c, e + 2, intel);</span>
+<span class="fc" id="L79">            int cuantos = leerEntero(c, e + 4, intel);</span>
+
+<span class="fc bfc" id="L81" title="All 2 branches covered.">            if (numero == PUNTERO_EXIF) {</span>
+<span class="fc" id="L82">                punteroExif = leerEntero(c, e + 8, intel);</span>
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">            } else if (numero == PUNTERO_GPS) {</span>
+<span class="nc" id="L84">                punteroGps = leerEntero(c, e + 8, intel);</span>
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">            } else if (ETIQUETAS.containsKey(numero)) {</span>
+<span class="fc" id="L86">                String valor = leerValor(c, tiff, e, numero, tipo, cuantos, intel);</span>
+<span class="pc bpc" id="L87" title="2 of 4 branches missed.">                if (valor != null &amp;&amp; !valor.isBlank()) {</span>
+<span class="fc" id="L88">                    datos.add(new Metadato(GRUPO, ETIQUETAS.get(numero), valor));</span>
+                }
+            }
+        }
+<span class="fc" id="L92">        return new Punteros(punteroExif, punteroGps);</span>
+    }
+
+    private static String leerValor(byte[] c, int tiff, int e, int numero, int tipo, int cuantos, boolean intel) {
+        // Si el valor ocupa más de 4 bytes, en su lugar va la posición donde está
+<span class="pc bpc" id="L97" title="3 of 4 branches missed.">        int tamano = switch (tipo) {</span>
+<span class="nc" id="L98">            case CORTO -&gt; 2 * cuantos;</span>
+<span class="nc" id="L99">            case LARGO -&gt; 4 * cuantos;</span>
+<span class="nc" id="L100">            case RACIONAL -&gt; 8 * cuantos;</span>
+<span class="fc" id="L101">            default -&gt; cuantos;</span>
+        };
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        int inicio = tamano &lt;= 4 ? e + 8 : tiff + leerEntero(c, e + 8, intel);</span>
+
+<span class="pc bpc" id="L105" title="5 of 6 branches missed.">        return switch (tipo) {</span>
+<span class="fc" id="L106">            case TEXTO -&gt; texto(c, inicio, cuantos);</span>
+<span class="nc bnc" id="L107" title="All 2 branches missed.">            case CORTO -&gt; numero == 0x0112 ? nombreOrientacion(leerCorto(c, inicio, intel))</span>
+<span class="nc" id="L108">                    : String.valueOf(leerCorto(c, inicio, intel));</span>
+<span class="nc" id="L109">            case LARGO -&gt; String.valueOf(leerEntero(c, inicio, intel) &amp; 0xFFFFFFFFL);</span>
+<span class="nc" id="L110">            case RACIONAL -&gt; formatearRacional(numero, leerEntero(c, inicio, intel), leerEntero(c, inicio + 4, intel));</span>
+<span class="nc bnc" id="L111" title="All 2 branches missed.">            case SIN_TIPO -&gt; numero == 0x9286 ? comentarioDeUsuario(c, inicio, cuantos, intel) : null;</span>
+<span class="nc" id="L112">            default -&gt; null;</span>
+        };
+    }
+
+    private static String formatearRacional(int numero, long arriba, long abajo) {
+<span class="nc bnc" id="L117" title="All 2 branches missed.">        if (abajo == 0) return null;</span>
+<span class="nc" id="L118">        double v = (double) arriba / abajo;</span>
+<span class="nc bnc" id="L119" title="All 4 branches missed.">        return switch (numero) {</span>
+<span class="nc bnc" id="L120" title="All 2 branches missed.">            case 0x829A -&gt; v &lt; 1 ? &quot;1/&quot; + Math.round(1 / v) + &quot; s&quot; : v + &quot; s&quot;;</span>
+<span class="nc" id="L121">            case 0x829D -&gt; String.format(&quot;f/%.1f&quot;, v);</span>
+<span class="nc" id="L122">            case 0x920A -&gt; String.format(&quot;%.0f mm&quot;, v);</span>
+<span class="nc" id="L123">            default -&gt; String.format(&quot;%.2f&quot;, v);</span>
+        };
+    }
+
+    /** UserComment: 8 bytes que dicen la codificación + el texto. Stable Diffusion a veces guarda aquí el prompt. */
+    private static String comentarioDeUsuario(byte[] c, int inicio, int cuantos, boolean intel) {
+<span class="nc bnc" id="L129" title="All 2 branches missed.">        if (cuantos &lt;= 8) return null;</span>
+<span class="nc" id="L130">        String codificacion = new String(c, inicio, 8, StandardCharsets.US_ASCII);</span>
+<span class="nc" id="L131">        int largo = cuantos - 8;</span>
+<span class="nc bnc" id="L132" title="All 2 branches missed.">        if (codificacion.startsWith(&quot;UNICODE&quot;)) {</span>
+<span class="nc bnc" id="L133" title="All 2 branches missed.">            return new String(c, inicio + 8, largo, intel ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE)</span>
+<span class="nc" id="L134">                    .replace(&quot;\0&quot;, &quot;&quot;).trim();</span>
+        }
+<span class="nc" id="L136">        return texto(c, inicio + 8, largo);</span>
+    }
+
+    /** Tabla GPS: latitud y longitud en grados, minutos y segundos. */
+    private static void leerGps(byte[] c, int tiff, int pos, boolean intel, List&lt;Metadato&gt; datos) {
+<span class="nc" id="L141">        String refLat = null, refLon = null;</span>
+<span class="nc" id="L142">        Double lat = null, lon = null;</span>
+<span class="nc" id="L143">        int cantidad = leerCorto(c, pos, intel);</span>
+
+<span class="nc bnc" id="L145" title="All 2 branches missed.">        for (int i = 0; i &lt; cantidad; i++) {</span>
+<span class="nc" id="L146">            int e = pos + 2 + i * 12;</span>
+<span class="nc" id="L147">            int numero = leerCorto(c, e, intel);</span>
+<span class="nc bnc" id="L148" title="All 5 branches missed.">            switch (numero) {</span>
+<span class="nc" id="L149">                case 1 -&gt; refLat = texto(c, e + 8, 1);</span>
+<span class="nc" id="L150">                case 2 -&gt; lat = grados(c, tiff + leerEntero(c, e + 8, intel), intel);</span>
+<span class="nc" id="L151">                case 3 -&gt; refLon = texto(c, e + 8, 1);</span>
+<span class="nc" id="L152">                case 4 -&gt; lon = grados(c, tiff + leerEntero(c, e + 8, intel), intel);</span>
+            }
+        }
+<span class="nc bnc" id="L155" title="All 4 branches missed.">        if (lat != null &amp;&amp; lon != null) {</span>
+<span class="nc bnc" id="L156" title="All 2 branches missed.">            if (&quot;S&quot;.equals(refLat)) lat = -lat;</span>
+<span class="nc bnc" id="L157" title="All 2 branches missed.">            if (&quot;W&quot;.equals(refLon)) lon = -lon;</span>
+<span class="nc" id="L158">            datos.add(new Metadato(&quot;GPS&quot;, &quot;Ubicación&quot;, String.format(&quot;%.6f, %.6f&quot;, lat, lon)));</span>
+        } else {
+<span class="nc" id="L160">            datos.add(new Metadato(&quot;GPS&quot;, &quot;Ubicación&quot;, &quot;Hay datos GPS pero están incompletos&quot;));</span>
+        }
+<span class="nc" id="L162">    }</span>
+
+    private static double grados(byte[] c, int p, boolean intel) {
+<span class="nc" id="L165">        double[] partes = new double[3];</span>
+<span class="nc bnc" id="L166" title="All 2 branches missed.">        for (int i = 0; i &lt; 3; i++) {</span>
+<span class="nc" id="L167">            long arriba = leerEntero(c, p + i * 8, intel) &amp; 0xFFFFFFFFL;</span>
+<span class="nc" id="L168">            long abajo = leerEntero(c, p + i * 8 + 4, intel) &amp; 0xFFFFFFFFL;</span>
+<span class="nc bnc" id="L169" title="All 2 branches missed.">            partes[i] = abajo == 0 ? 0 : (double) arriba / abajo;</span>
+        }
+<span class="nc" id="L171">        return partes[0] + partes[1] / 60 + partes[2] / 3600;</span>
+    }
+
+    private static String nombreOrientacion(int o) {
+<span class="nc bnc" id="L175" title="All 5 branches missed.">        return switch (o) {</span>
+<span class="nc" id="L176">            case 1 -&gt; &quot;Normal&quot;;</span>
+<span class="nc" id="L177">            case 3 -&gt; &quot;Girada 180°&quot;;</span>
+<span class="nc" id="L178">            case 6 -&gt; &quot;Girada 90° a la derecha&quot;;</span>
+<span class="nc" id="L179">            case 8 -&gt; &quot;Girada 90° a la izquierda&quot;;</span>
+<span class="nc" id="L180">            default -&gt; &quot;Código &quot; + o;</span>
+        };
+    }
+
+    /** El estándar dice ASCII, pero muchos móviles guardan UTF-8: probamos UTF-8 y si falla, Latin-1. */
+    static String texto(byte[] c, int inicio, int largo) {
+        try {
+<span class="fc" id="L187">            return StandardCharsets.UTF_8.newDecoder()</span>
+<span class="fc" id="L188">                    .decode(ByteBuffer.wrap(c, inicio, largo)).toString().replace(&quot;\0&quot;, &quot;&quot;).trim();</span>
+<span class="nc" id="L189">        } catch (CharacterCodingException e) {</span>
+<span class="nc" id="L190">            return new String(c, inicio, largo, StandardCharsets.ISO_8859_1).replace(&quot;\0&quot;, &quot;&quot;).trim();</span>
+        }
+    }
+
+    private static int leerCorto(byte[] c, int p, boolean intel) {
+<span class="fc" id="L195">        int a = c[p] &amp; 0xFF, b = c[p + 1] &amp; 0xFF;</span>
+<span class="pc bpc" id="L196" title="1 of 2 branches missed.">        return intel ? (b &lt;&lt; 8) | a : (a &lt;&lt; 8) | b;</span>
+    }
+
+    private static int leerEntero(byte[] c, int p, boolean intel) {
+<span class="fc" id="L200">        int a = c[p] &amp; 0xFF, b = c[p + 1] &amp; 0xFF, d = c[p + 2] &amp; 0xFF, e = c[p + 3] &amp; 0xFF;</span>
+<span class="pc bpc" id="L201" title="1 of 2 branches missed.">        return intel ? (e &lt;&lt; 24) | (d &lt;&lt; 16) | (b &lt;&lt; 8) | a</span>
+<span class="fc" id="L202">                     : (a &lt;&lt; 24) | (b &lt;&lt; 16) | (d &lt;&lt; 8) | e;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

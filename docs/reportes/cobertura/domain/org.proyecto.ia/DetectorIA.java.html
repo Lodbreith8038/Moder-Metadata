@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>DetectorIA.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.ia</a> &gt; <span class="el_source">DetectorIA.java</span></div><h1>DetectorIA.java</h1><pre class="source lang-java linenums">package org.proyecto.ia;
+
+import org.proyecto.analisis.Metadato;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Revisa los metadatos ya leídos y busca pistas de que el archivo se generó con IA.
+ *
+ * Pistas que conoce:
+ *   1. Marca oficial IPTC &quot;DigitalSourceType&quot; (en XMP o en C2PA).
+ *   2. Prompts guardados por Stable Diffusion (AUTOMATIC1111 / Forge), ComfyUI, InvokeAI o NovelAI.
+ *   3. Nombre de un generador de IA en campos como Software, CreatorTool o el generador del C2PA.
+ *
+ * Para añadir una regla nueva basta con añadir un &quot;if&quot; en revisar().
+ */
+<span class="fc" id="L23">public class DetectorIA {</span>
+
+    // Generadores conocidos. \b evita falsos positivos como &quot;influx&quot; -&gt; &quot;flux&quot;.
+<span class="fc" id="L26">    private static final Pattern GENERADORES = Pattern.compile(</span>
+            &quot;\\b(midjourney|dall[-·]?e|openai|chatgpt|stable diffusion|stability ai|novelai|firefly|&quot;
+                    + &quot;imagen|gemini|google ai|leonardo|comfyui|automatic1111|invokeai|flux|ideogram|&quot;
+                    + &quot;runway|sora|bing image creator|copilot designer|grok)\\b&quot;,
+            Pattern.CASE_INSENSITIVE);
+
+    // Campos donde un programa firma su nombre (creator/producer: PDF; application: Office)
+<span class="fc" id="L33">    private static final Set&lt;String&gt; CAMPOS_DE_SOFTWARE = Set.of(</span>
+            &quot;software&quot;, &quot;creatortool&quot;, &quot;generador&quot;, &quot;credit&quot;, &quot;author&quot;, &quot;artist&quot;, &quot;autor&quot;,
+            &quot;creator&quot;, &quot;producer&quot;, &quot;application&quot;);
+
+    public VeredictoIA evaluar(List&lt;Metadato&gt; datos) {
+<span class="fc" id="L38">        Set&lt;String&gt; pistas = new LinkedHashSet&lt;&gt;();   // sin repetidos y en orden</span>
+<span class="fc" id="L39">        List&lt;Metadato&gt; sospechosos = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">        for (Metadato m : datos) {</span>
+<span class="fc" id="L41">            List&lt;String&gt; deEste = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L42">            revisar(m, deEste);</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">            if (!deEste.isEmpty()) {</span>
+<span class="fc" id="L44">                sospechosos.add(m);                    // este dato delata la IA: el editor sabrá qué cambiar</span>
+<span class="fc" id="L45">                pistas.addAll(deEste);</span>
+            }
+<span class="fc" id="L47">        }</span>
+<span class="fc" id="L48">        return new VeredictoIA(new ArrayList&lt;&gt;(pistas), sospechosos);</span>
+    }
+
+    private void revisar(Metadato m, List&lt;String&gt; pistas) {
+<span class="fc" id="L52">        String clave = m.clave().toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">        String valor = m.valor() == null ? &quot;&quot; : m.valor();</span>
+<span class="fc" id="L54">        String valorMin = valor.toLowerCase(Locale.ROOT);</span>
+
+        // 1) Marca oficial IPTC (la ponen Adobe, Google, OpenAI, Midjourney...)
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">        if (valorMin.contains(&quot;compositewithtrainedalgorithmicmedia&quot;)) {</span>
+<span class="nc" id="L58">            pistas.add(&quot;Declarada como editada con IA (IPTC DigitalSourceType, &quot; + m.grupo() + &quot;)&quot;);</span>
+<span class="pc bpc" id="L59" title="1 of 2 branches missed.">        } else if (valorMin.contains(&quot;trainedalgorithmicmedia&quot;)) {</span>
+<span class="nc" id="L60">            pistas.add(&quot;Declarada como generada por IA (IPTC DigitalSourceType, &quot; + m.grupo() + &quot;)&quot;);</span>
+        }
+
+        // 2) Prompts guardados por herramientas de generación local
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        if (m.grupo().equals(&quot;Texto PNG&quot;)) {</span>
+<span class="pc bpc" id="L65" title="1 of 4 branches missed.">            if (clave.equals(&quot;parameters&quot;) &amp;&amp; valorMin.contains(&quot;steps:&quot;)) {</span>
+<span class="fc" id="L66">                pistas.add(&quot;Prompt de Stable Diffusion (AUTOMATIC1111 / Forge) en el bloque \&quot;parameters\&quot;&quot;);</span>
+            }
+<span class="pc bpc" id="L68" title="4 of 6 branches missed.">            if ((clave.equals(&quot;prompt&quot;) || clave.equals(&quot;workflow&quot;)) &amp;&amp; valor.trim().startsWith(&quot;{&quot;)) {</span>
+<span class="nc" id="L69">                pistas.add(&quot;Flujo de trabajo de ComfyUI en el bloque \&quot;&quot; + m.clave() + &quot;\&quot;&quot;);</span>
+            }
+<span class="pc bpc" id="L71" title="3 of 6 branches missed.">            if (clave.equals(&quot;invokeai_metadata&quot;) || clave.equals(&quot;sd-metadata&quot;) || clave.equals(&quot;dream&quot;)) {</span>
+<span class="nc" id="L72">                pistas.add(&quot;Metadatos de InvokeAI en el bloque \&quot;&quot; + m.clave() + &quot;\&quot;&quot;);</span>
+            }
+<span class="pc bpc" id="L74" title="5 of 6 branches missed.">            if (clave.equals(&quot;comment&quot;) &amp;&amp; valorMin.contains(&quot;\&quot;steps\&quot;&quot;) &amp;&amp; valorMin.contains(&quot;\&quot;sampler\&quot;&quot;)) {</span>
+<span class="nc" id="L75">                pistas.add(&quot;Parámetros de generación de NovelAI en el bloque \&quot;Comment\&quot;&quot;);</span>
+            }
+        }
+<span class="pc bpc" id="L78" title="5 of 6 branches missed.">        if (clave.equals(&quot;comentario de usuario&quot;) &amp;&amp; valorMin.contains(&quot;steps:&quot;) &amp;&amp; valorMin.contains(&quot;sampler&quot;)) {</span>
+<span class="nc" id="L79">            pistas.add(&quot;Prompt de Stable Diffusion en el comentario EXIF&quot;);</span>
+        }
+
+        // 3) Nombre de un generador de IA en un campo de software
+<span class="fc bfc" id="L83" title="All 2 branches covered.">        if (CAMPOS_DE_SOFTWARE.contains(clave)) {</span>
+<span class="fc" id="L84">            Matcher g = GENERADORES.matcher(valor);</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">            if (g.find()) {</span>
+<span class="fc" id="L86">                pistas.add(&quot;Generador de IA \&quot;&quot; + g.group(1) + &quot;\&quot; en &quot; + m.grupo() + &quot; / &quot; + m.clave());</span>
+            }
+        }
+<span class="fc" id="L89">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>RegistroAnalizadores.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">RegistroAnalizadores.java</span></div><h1>RegistroAnalizadores.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import org.proyecto.ia.DetectorIA;
+import org.proyecto.ia.VeredictoIA;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Punto de entrada del análisis: recibe cualquier archivo, decide qué
+ * analizador usar mirando su firma (no la extensión, porque un .jpg puede
+ * estar renombrado a .png) y junta el resultado con el veredicto de IA.
+ */
+public class RegistroAnalizadores {
+
+    private static final int BYTES_FIRMA = 16;
+<span class="fc" id="L27">    private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern(&quot;yyyy-MM-dd HH:mm:ss&quot;);</span>
+
+<span class="fc" id="L29">    private final List&lt;Analizador&gt; analizadores = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L30">    private final DetectorIA detector = new DetectorIA();</span>
+
+<span class="fc" id="L32">    public RegistroAnalizadores() {</span>
+<span class="fc" id="L33">        registrar(new AnalizadorPng());</span>
+<span class="fc" id="L34">        registrar(new AnalizadorJpg());</span>
+<span class="fc" id="L35">        registrar(new AnalizadorOffice());</span>
+<span class="fc" id="L36">        registrar(new AnalizadorPDF());</span>
+<span class="fc" id="L37">    }</span>
+
+    /** Añade un formato nuevo al programa. */
+    public void registrar(Analizador analizador) {
+<span class="fc" id="L41">        analizadores.add(analizador);</span>
+<span class="fc" id="L42">    }</span>
+
+    /** Analiza un archivo. Nunca lanza excepción: si algo falla, el error va dentro del resultado. */
+    public ResultadoAnalisis analizar(File archivo) {
+<span class="fc" id="L46">        List&lt;Metadato&gt; datos = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L47">        Analizador analizador = null;   // fuera del try: si la lectura falla, igual sabemos qué formato era</span>
+        try {
+<span class="fc" id="L49">            datos.addAll(datosDelSistema(archivo));</span>
+
+<span class="fc" id="L51">            analizador = buscar(leerPrimerosBytes(archivo));</span>
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">            if (analizador == null) {</span>
+<span class="nc" id="L53">                return new ResultadoAnalisis(archivo, &quot;Desconocido&quot;, datos, VeredictoIA.sinEvidencia(),</span>
+                        &quot;Formato no soportado todavía&quot;);
+            }
+
+<span class="fc" id="L57">            datos.add(new Metadato(&quot;Archivo&quot;, &quot;Formato detectado&quot;, analizador.formato()));</span>
+<span class="fc" id="L58">            datos.addAll(analizador.analizar(archivo));</span>
+<span class="fc" id="L59">            return new ResultadoAnalisis(archivo, analizador.formato(), datos, detector.evaluar(datos), null);</span>
+
+<span class="fc" id="L61">        } catch (IOException | RuntimeException e) {</span>
+            // RuntimeException: un archivo muy dañado no debe tumbar el análisis del lote entero
+<span class="pc bpc" id="L63" title="1 of 2 branches missed.">            String motivo = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();</span>
+<span class="pc bpc" id="L64" title="1 of 2 branches missed.">            String formato = analizador != null ? analizador.formato() : &quot;?&quot;;</span>
+<span class="fc" id="L65">            return new ResultadoAnalisis(archivo, formato, datos, VeredictoIA.sinEvidencia(), motivo);</span>
+        }
+    }
+
+    private Analizador buscar(byte[] cabecera) {
+<span class="pc bpc" id="L70" title="1 of 2 branches missed.">        for (Analizador a : analizadores) {</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">            if (a.reconoce(cabecera)) return a;</span>
+<span class="fc" id="L72">        }</span>
+<span class="nc" id="L73">        return null;</span>
+    }
+
+    /** Datos que da el sistema operativo; no están dentro del archivo. */
+    private static List&lt;Metadato&gt; datosDelSistema(File archivo) throws IOException {
+<span class="fc" id="L78">        BasicFileAttributes attr = Files.readAttributes(archivo.toPath(), BasicFileAttributes.class);</span>
+<span class="fc" id="L79">        return List.of(</span>
+<span class="fc" id="L80">                new Metadato(&quot;Archivo&quot;, &quot;Nombre&quot;, archivo.getName()),</span>
+<span class="fc" id="L81">                new Metadato(&quot;Archivo&quot;, &quot;Carpeta&quot;, archivo.getParent()),</span>
+<span class="fc" id="L82">                new Metadato(&quot;Archivo&quot;, &quot;Tamaño&quot;, tamanoLegible(attr.size())),</span>
+<span class="fc" id="L83">                new Metadato(&quot;Archivo&quot;, &quot;Fecha de creación&quot;, fecha(attr.creationTime())),</span>
+<span class="fc" id="L84">                new Metadato(&quot;Archivo&quot;, &quot;Fecha de modificación&quot;, fecha(attr.lastModifiedTime()))</span>
+        );
+    }
+
+    private static String fecha(FileTime t) {
+<span class="fc" id="L89">        return LocalDateTime.ofInstant(t.toInstant(), ZoneId.systemDefault()).format(FORMATO_FECHA);</span>
+    }
+
+    private static String tamanoLegible(long bytes) {
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (bytes &lt; 1024) return bytes + &quot; bytes&quot;;</span>
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">        if (bytes &lt; 1024 * 1024) return String.format(&quot;%.1f KB (%,d bytes)&quot;, bytes / 1024.0, bytes);</span>
+<span class="nc" id="L95">        return String.format(&quot;%.1f MB (%,d bytes)&quot;, bytes / (1024.0 * 1024), bytes);</span>
+    }
+
+    private static byte[] leerPrimerosBytes(File archivo) throws IOException {
+<span class="fc" id="L99">        try (InputStream in = new FileInputStream(archivo)) {</span>
+<span class="fc" id="L100">            return in.readNBytes(BYTES_FIRMA);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

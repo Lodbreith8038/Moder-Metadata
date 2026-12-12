@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>EstrategiaBase.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">plugin-api</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.adaptacion</a> &gt; <span class="el_source">EstrategiaBase.java</span></div><h1>EstrategiaBase.java</h1><pre class="source lang-java linenums">package org.proyecto.adaptacion;
+
+/**
+ * Padre de las 3 estrategias: cronometra cada análisis y atrapa los errores para que un archivo
+ * malo no detenga a los demás. Cada hija solo escribe procesar().
+ *
+ * @param &lt;E&gt; entrada: el File que se analiza
+ * @param &lt;S&gt; salida: el ResultadoAnalisis
+ */
+<span class="fc" id="L10">public abstract class EstrategiaBase&lt;E, S&gt; implements Estrategia&lt;E, S&gt; {</span>
+
+    /** Lo que cada estrategia hace con el archivo; lo escribe cada hija. Lo llama: ejecutar(). */
+    protected abstract S procesar(E entrada) throws Exception;
+
+    /** Cronometra, llama a procesar() y arma el Resultado, aunque falle. Lo llama: MotorAdaptativo.procesar(). */
+    @Override
+    public final Resultado&lt;S&gt; ejecutar(E entrada) {
+<span class="fc" id="L18">        long inicio = System.nanoTime();</span>
+        try {
+<span class="fc" id="L20">            S valor = procesar(entrada);</span>
+<span class="fc" id="L21">            return new Resultado&lt;&gt;(valor, id(), milisegundosDesde(inicio), null);</span>
+<span class="nc" id="L22">        } catch (Exception e) {</span>
+<span class="nc bnc" id="L23" title="All 2 branches missed.">            String motivo = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();</span>
+<span class="nc" id="L24">            return new Resultado&lt;&gt;(null, id(), milisegundosDesde(inicio), motivo);</span>
+        }
+    }
+
+    /** Calcula cuántos milisegundos pasaron desde inicio (el cronómetro va en nanosegundos). Lo llama: ejecutar(). */
+    private static long milisegundosDesde(long inicioNanos) {
+<span class="fc" id="L30">        return (System.nanoTime() - inicioNanos) / 1_000_000;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

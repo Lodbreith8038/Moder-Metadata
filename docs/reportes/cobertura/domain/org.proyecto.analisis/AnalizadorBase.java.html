@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>AnalizadorBase.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">AnalizadorBase.java</span></div><h1>AnalizadorBase.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
+
+/**
+ * Clase padre de todos los lectores de formato (PNG, JPG, PDF, Office...).
+ *
+ * Todos los formatos se parecen en dos cosas:
+ *   1. Se reconocen por los primeros bytes del archivo (su &quot;firma&quot;).
+ *   2. Se leen bloque por bloque, cada uno a su manera.
+ *
+ * Lo que es igual para todos se escribe una sola vez aquí. Cada hijo solo dice
+ * cuál es su firma y cómo recorre sus bloques. Añadir un formato nuevo es
+ * crear una clase hija; no hay que tocar las demás.
+ */
+<span class="fc" id="L24">public abstract class AnalizadorBase implements Analizador {</span>
+
+    /** Bytes con los que empieza todo archivo de este formato. */
+    protected abstract byte[] firma();
+
+    /** Recorre el archivo y va añadiendo a &quot;datos&quot; todo lo que encuentra. */
+    protected abstract void leerContenido(File archivo, List&lt;Metadato&gt; datos) throws IOException;
+
+    /** Igual para todos los formatos: compara los primeros bytes con la firma. */
+    @Override
+    public boolean reconoce(byte[] cabecera) {
+<span class="fc" id="L35">        byte[] f = firma();</span>
+<span class="pc bpc" id="L36" title="1 of 4 branches missed.">        return cabecera.length &gt;= f.length &amp;&amp; Arrays.equals(Arrays.copyOf(cabecera, f.length), f);</span>
+    }
+
+    /**
+     * Pasos fijos de cualquier análisis. Es final para que ningún hijo se los salte.
+     * Si el archivo está cortado, se devuelve lo que se alcanzó a leer con un aviso.
+     * Cualquier otro error se deja pasar: RegistroAnalizadores lo marca como &quot;no se pudo leer&quot;
+     * (y así luego se puede contar cuántos archivos fallan).
+     */
+    @Override
+    public final List&lt;Metadato&gt; analizar(File archivo) throws IOException {
+<span class="fc" id="L47">        List&lt;Metadato&gt; datos = new ArrayList&lt;&gt;();</span>
+        try {
+<span class="fc" id="L49">            leerContenido(archivo, datos);</span>
+<span class="nc" id="L50">        } catch (EOFException e) {</span>
+<span class="nc" id="L51">            datos.add(new Metadato(&quot;Aviso&quot;, formato(), &quot;El archivo termina antes de tiempo (está incompleto)&quot;));</span>
+<span class="fc" id="L52">        }</span>
+<span class="fc" id="L53">        return datos;</span>
+    }
+
+    // ------------------------------------------------------------ ayudas para leer bytes
+
+    /** Junta 4 bytes en un número entero, el primero es el más importante (&quot;big-endian&quot;). */
+    protected static int leerEntero(byte[] c, int pos) {
+<span class="fc" id="L60">        return ((c[pos] &amp; 0xFF) &lt;&lt; 24) | ((c[pos + 1] &amp; 0xFF) &lt;&lt; 16)</span>
+             | ((c[pos + 2] &amp; 0xFF) &lt;&lt; 8) | (c[pos + 3] &amp; 0xFF);
+    }
+
+    /** Posición del primer byte 0 a partir de &quot;desde&quot;, o -1 si no hay. Separa textos en muchos formatos. */
+    protected static int buscarCero(byte[] c, int desde) {
+<span class="pc bpc" id="L66" title="1 of 4 branches missed.">        for (int i = desde; i &lt; c.length; i++) if (c[i] == 0) return i;</span>
+<span class="nc" id="L67">        return -1;</span>
+    }
+
+    /**
+     * Descomprime datos zlib (&quot;Deflate&quot;), la compresión que usan PNG y PDF.
+     * &quot;maximo&quot; protege contra archivos trampa que ocupan poco pero crecen muchísimo al descomprimir.
+     */
+    protected static byte[] descomprimir(byte[] comprimido, int maximo) throws IOException {
+<span class="nc" id="L75">        Inflater inflater = new Inflater();</span>
+<span class="nc" id="L76">        inflater.setInput(comprimido);</span>
+<span class="nc" id="L77">        ByteArrayOutputStream salida = new ByteArrayOutputStream();</span>
+<span class="nc" id="L78">        byte[] buffer = new byte[8192];</span>
+        try {
+<span class="nc bnc" id="L80" title="All 2 branches missed.">            while (!inflater.finished()) {</span>
+<span class="nc" id="L81">                int n = inflater.inflate(buffer);</span>
+<span class="nc bnc" id="L82" title="All 6 branches missed.">                if (n == 0 &amp;&amp; (inflater.needsInput() || inflater.needsDictionary())) break;</span>
+<span class="nc" id="L83">                salida.write(buffer, 0, n);</span>
+<span class="nc bnc" id="L84" title="All 2 branches missed.">                if (salida.size() &gt; maximo) throw new IOException(&quot;Datos comprimidos demasiado grandes&quot;);</span>
+<span class="nc" id="L85">            }</span>
+<span class="nc" id="L86">        } catch (DataFormatException e) {</span>
+<span class="nc" id="L87">            throw new IOException(&quot;Datos comprimidos dañados&quot;);</span>
+        } finally {
+<span class="nc" id="L89">            inflater.end();</span>
+        }
+<span class="nc" id="L91">        return salida.toByteArray();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

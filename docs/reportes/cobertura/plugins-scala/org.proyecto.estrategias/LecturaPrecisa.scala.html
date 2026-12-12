@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>LecturaPrecisa.scala</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">plugins-scala</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.estrategias</a> &gt; <span class="el_source">LecturaPrecisa.scala</span></div><h1>LecturaPrecisa.scala</h1><pre class="source lang-java linenums">package org.proyecto.estrategias
+
+import org.proyecto.adaptacion.EstrategiaBase
+import org.proyecto.analisis.{Metadato, RegistroAnalizadores, ResultadoAnalisis}
+
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.HexFormat
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
+
+/**
+ * Estrategia Scala C: prioriza la precisión.
+ *
+ * Hace el análisis normal y además:
+ *   - calcula la huella SHA-256 del archivo (identifica el contenido exacto),
+ *   - comprueba que la extensión coincida con el contenido real (detecta archivos renombrados),
+ *   - convierte las pistas de IA en una probabilidad.
+ * Para la huella hay que leer el archivo entero, por eso es la más lenta.
+ * El sistema la usa cuando todo va bien (rápido y sin errores).
+ *
+ * Hereda de EstrategiaBase, que es una clase Java: el núcleo la usa igual que a las otras dos.
+ */
+<span class="fc" id="L25">class LecturaPrecisa extends EstrategiaBase[File, ResultadoAnalisis]:</span>
+
+<span class="fc" id="L27">  private val Grupo = &quot;Precisión&quot;</span>
+<span class="fc" id="L28">  private val registro = new RegistroAnalizadores()</span>
+
+  // Extensión del nombre -&gt; formato que debería tener el contenido
+<span class="fc" id="L31">  private val formatoEsperado = Map(</span>
+<span class="fc" id="L32">    &quot;png&quot; -&gt; &quot;PNG&quot;, &quot;jpg&quot; -&gt; &quot;JPG&quot;, &quot;jpeg&quot; -&gt; &quot;JPG&quot;, &quot;pdf&quot; -&gt; &quot;PDF&quot;,</span>
+<span class="fc" id="L33">    &quot;docx&quot; -&gt; &quot;OFFICE&quot;, &quot;xlsx&quot; -&gt; &quot;OFFICE&quot;, &quot;pptx&quot; -&gt; &quot;OFFICE&quot;)</span>
+
+<span class="fc" id="L35">  override def id(): String = &quot;precisa&quot;</span>
+
+  override protected def procesar(archivo: File): ResultadoAnalisis =
+<span class="fc" id="L38">    val resultado = registro.analizar(archivo)</span>
+<span class="fc" id="L39">    val pistas = resultado.veredicto().pistas().asScala.toList</span>
+    val extra = List(
+<span class="fc" id="L41">      new Metadato(Grupo, &quot;Huella SHA-256&quot;, huella(archivo)),</span>
+<span class="fc" id="L42">      new Metadato(Grupo, &quot;Extensión&quot;, revisarExtension(archivo.getName, resultado.formato())),</span>
+<span class="fc" id="L43">      new Metadato(Grupo, &quot;Probabilidad de IA&quot;, probabilidadIA(pistas)))</span>
+<span class="fc" id="L44">    resultado.conDatosExtra(extra.asJava)</span>
+
+  /** SHA-256 leyendo el archivo por trozos de 64 KB, para no cargarlo entero en memoria. */
+  private def huella(archivo: File): String =
+<span class="fc" id="L48">    val sha = MessageDigest.getInstance(&quot;SHA-256&quot;)</span>
+<span class="fc" id="L49">    Using.resource(Files.newInputStream(archivo.toPath)) { entrada =&gt;</span>
+      val trozo = new Array[Byte](64 * 1024)
+<span class="fc" id="L51">      Iterator.continually(entrada.read(trozo))</span>
+        .takeWhile(_ != -1)
+        .foreach(leidos =&gt; sha.update(trozo, 0, leidos))
+<span class="fc" id="L54">    }</span>
+<span class="fc" id="L55">    HexFormat.of().formatHex(sha.digest())</span>
+
+  /** &quot;foto.png&quot; que por dentro es JPG -&gt; avisa de que el archivo fue renombrado. */
+  private def revisarExtension(nombre: String, formatoReal: String): String =
+<span class="fc" id="L59">    val punto = nombre.lastIndexOf('.')</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">    val extension = if punto &lt; 0 then None else Some(nombre.substring(punto + 1).toLowerCase)</span>
+<span class="fc" id="L61">    (extension, extension.flatMap(formatoEsperado.get)) match</span>
+<span class="pc bpc" id="L62" title="2 of 4 branches missed.">      case (None, _)                                  =&gt; &quot;El archivo no tiene extensión&quot;</span>
+<span class="pc bpc" id="L63" title="2 of 4 branches missed.">      case (Some(ext), None)                          =&gt; s&quot;La extensión .$ext no es de un formato conocido&quot;</span>
+<span class="pc bpc" id="L64" title="5 of 8 branches missed.">      case (_, Some(_)) if formatoReal == &quot;?&quot;         =&gt; &quot;No se pudo leer el contenido para compararlo&quot;</span>
+<span class="pc bpc" id="L65" title="4 of 6 branches missed.">      case (_, Some(esperado)) if esperado == formatoReal =&gt; &quot;Coincide con el contenido&quot;</span>
+<span class="nc bnc" id="L66" title="All 4 branches missed.">      case (Some(ext), Some(_))                       =&gt; s&quot;No coincide: dice .$ext pero el contenido es $formatoReal (¿archivo renombrado?)&quot;</span>
+
+  /** Cada tipo de pista pesa distinto; se queda la más fuerte. */
+  private def probabilidadIA(pistas: List[String]): String =
+<span class="fc" id="L70">    val puntos = pistas.map {</span>
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">      case p if p.contains(&quot;generada por IA&quot;)       =&gt; 100   // marca oficial IPTC: lo declara el propio generador</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">      case p if p.startsWith(&quot;Prompt&quot;)</span>
+<span class="pc bpc" id="L73" title="1 of 2 branches missed.">             || p.startsWith(&quot;Flujo de trabajo&quot;)</span>
+<span class="pc bpc" id="L74" title="1 of 2 branches missed.">             || p.startsWith(&quot;Metadatos de InvokeAI&quot;)</span>
+<span class="pc bpc" id="L75" title="1 of 2 branches missed.">             || p.startsWith(&quot;Parámetros de generación&quot;) =&gt; 95    // el prompt guardado es casi una firma</span>
+<span class="pc bpc" id="L76" title="1 of 2 branches missed.">      case p if p.contains(&quot;editada con IA&quot;)        =&gt; 80    // la imagen es real pero retocada con IA</span>
+<span class="pc bpc" id="L77" title="1 of 2 branches missed.">      case p if p.startsWith(&quot;Generador de IA&quot;)     =&gt; 70    // el nombre de un programa se puede escribir a mano</span>
+<span class="nc" id="L78">      case _                                        =&gt; 50</span>
+    }
+<span class="fc" id="L80">    puntos.maxOption match</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">      case Some(maximo) =&gt; s&quot;$maximo %&quot;</span>
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">      case None         =&gt; &quot;0 % (los metadatos no dicen nada; no prueba que sea real)&quot;</span>
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

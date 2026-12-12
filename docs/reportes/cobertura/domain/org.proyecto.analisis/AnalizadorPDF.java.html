@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../../jacoco-resources/report.gif" type="image/gif"/><title>AnalizadorPDF.java</title><link rel="stylesheet" href="../../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../../index.html" class="el_report">launcher</a> &gt; <a href="../index.html" class="el_bundle">domain</a> &gt; <a href="index.source.html" class="el_package">org.proyecto.analisis</a> &gt; <span class="el_source">AnalizadorPDF.java</span></div><h1>AnalizadorPDF.java</h1><pre class="source lang-java linenums">package org.proyecto.analisis;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Lee la metadata de un PDF sin librerías externas.
+ *
+ * Un PDF es texto mezclado con bloques binarios. Los metadatos están en dos sitios:
+ *   1. El diccionario &quot;Info&quot;:   5 0 obj &lt;&lt; /Author (Ana) /Producer (Microsoft Word) &gt;&gt; endobj
+ *      Al final del archivo se dice qué objeto es:   /Info 5 0 R
+ *   2. Un bloque XMP (el mismo XML que en JPG y PNG):   &lt;x:xmpmeta ...&gt; ... &lt;/x:xmpmeta&gt;
+ *
+ * Los PDF modernos suelen guardar muchos objetos comprimidos juntos en un &quot;ObjStm&quot;.
+ * Los descomprimimos y los añadimos al final del texto como si fueran objetos normales,
+ * así el resto de la búsqueda funciona igual.
+ */
+<span class="fc" id="L24">public class AnalizadorPDF extends AnalizadorBase {</span>
+
+    private static final String GRUPO = &quot;PDF&quot;;
+    private static final long MAX_COMPLETO = 32L * 1024 * 1024;   // hasta 32 MB se lee entero
+    private static final int TROZO = 8 * 1024 * 1024;             // si es más grande: 8 MB del inicio y 8 del final
+    private static final int MAX_DESCOMPRIMIDO = 20 * 1024 * 1024; // por cada bloque comprimido
+
+    // Datos del diccionario Info que mostramos
+<span class="fc" id="L32">    private static final String[] CLAVES_INFO =</span>
+            {&quot;Title&quot;, &quot;Author&quot;, &quot;Subject&quot;, &quot;Keywords&quot;, &quot;Creator&quot;, &quot;Producer&quot;, &quot;CreationDate&quot;, &quot;ModDate&quot;};
+
+<span class="fc" id="L35">    private static final Pattern VERSION = Pattern.compile(&quot;^%PDF-(\\d\\.\\d)&quot;);</span>
+<span class="fc" id="L36">    private static final Pattern TOTAL_PAGINAS = Pattern.compile(&quot;/Count\\s+(\\d+)&quot;);</span>
+    // Un objeto con su diccionario justo antes de los datos:  12 0 obj &lt;&lt; ... &gt;&gt; stream
+<span class="fc" id="L38">    private static final Pattern OBJETO_CON_DATOS =</span>
+<span class="fc" id="L39">            Pattern.compile(&quot;(\\d+)\\s+\\d+\\s+obj\\s*&lt;&lt;(.*?)&gt;&gt;\\s*stream\\r?\\n&quot;, Pattern.DOTALL);</span>
+
+    @Override
+    public String formato() {
+<span class="fc" id="L43">        return &quot;PDF&quot;;</span>
+    }
+
+    /** Todo PDF empieza con el texto &quot;%PDF-&quot; */
+    @Override
+    protected byte[] firma() {
+<span class="fc" id="L49">        return &quot;%PDF-&quot;.getBytes(StandardCharsets.US_ASCII);</span>
+    }
+
+    @Override
+    protected void leerContenido(File archivo, List&lt;Metadato&gt; datos) throws IOException {
+<span class="pc bpc" id="L54" title="1 of 2 branches missed.">        boolean completo = archivo.length() &lt;= MAX_COMPLETO;</span>
+        // ISO-8859-1 convierte cada byte en un carácter, sin perder ninguno: así podemos buscar con texto
+<span class="fc" id="L56">        String pdf = new String(leerBytes(archivo, completo), StandardCharsets.ISO_8859_1);</span>
+<span class="fc" id="L57">        pdf = agregarObjetosComprimidos(pdf);</span>
+
+<span class="fc" id="L59">        Matcher version = VERSION.matcher(pdf);</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">        if (version.find()) datos.add(new Metadato(GRUPO, &quot;Versión&quot;, version.group(1)));</span>
+
+        // El total de páginas está en el índice de páginas:  /Root -&gt; catálogo -&gt; /Pages -&gt; /Count
+<span class="fc" id="L63">        String catalogo = buscarObjetoReferido(pdf, pdf, &quot;Root&quot;);</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        String paginas = catalogo == null ? null : buscarObjetoReferido(pdf, catalogo, &quot;Pages&quot;);</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">        Matcher total = paginas == null ? null : TOTAL_PAGINAS.matcher(paginas);</span>
+<span class="pc bpc" id="L66" title="1 of 4 branches missed.">        if (total != null &amp;&amp; total.find()) datos.add(new Metadato(GRUPO, &quot;Páginas&quot;, total.group(1)));</span>
+
+<span class="fc" id="L68">        String info = buscarObjetoReferido(pdf, pdf, &quot;Info&quot;);</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">        if (info != null) {</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">            for (String clave : CLAVES_INFO) {</span>
+<span class="fc" id="L71">                String valor = leerValor(info, clave);</span>
+<span class="pc bpc" id="L72" title="1 of 4 branches missed.">                if (valor == null || valor.isBlank()) continue;</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">                datos.add(new Metadato(GRUPO, clave, clave.endsWith(&quot;Date&quot;) ? formatearFecha(valor) : valor.trim()));</span>
+            }
+<span class="pc bpc" id="L75" title="1 of 2 branches missed.">        } else if (pdf.contains(&quot;/Info&quot;)) {</span>
+<span class="nc" id="L76">            datos.add(new Metadato(&quot;Aviso&quot;, GRUPO, &quot;El PDF dice tener datos de autor y programa, pero no se pudieron leer&quot;));</span>
+        }
+
+<span class="fc" id="L79">        int inicioXmp = pdf.indexOf(&quot;&lt;x:xmpmeta&quot;);</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        int finXmp = inicioXmp &lt; 0 ? -1 : pdf.indexOf(&quot;&lt;/x:xmpmeta&gt;&quot;, inicioXmp);</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        if (finXmp &gt; 0) {</span>
+            // El XMP está en UTF-8: lo volvemos a bytes y lo leemos bien para no romper las tildes
+<span class="fc" id="L83">            byte[] xmp = pdf.substring(inicioXmp, finXmp).getBytes(StandardCharsets.ISO_8859_1);</span>
+<span class="fc" id="L84">            LectorXmp.leer(new String(xmp, StandardCharsets.UTF_8), datos);</span>
+        }
+<span class="fc" id="L86">    }</span>
+
+    /** Lee el archivo entero, o el principio y el final si es muy grande (ahí suelen estar los metadatos). */
+    private static byte[] leerBytes(File archivo, boolean completo) throws IOException {
+<span class="pc bpc" id="L90" title="1 of 2 branches missed.">        if (completo) return Files.readAllBytes(archivo.toPath());</span>
+
+<span class="nc" id="L92">        byte[] bytes = new byte[2 * TROZO];</span>
+<span class="nc" id="L93">        try (RandomAccessFile raf = new RandomAccessFile(archivo, &quot;r&quot;)) {</span>
+<span class="nc" id="L94">            raf.readFully(bytes, 0, TROZO);</span>
+<span class="nc" id="L95">            raf.seek(archivo.length() - TROZO);</span>
+<span class="nc" id="L96">            raf.readFully(bytes, TROZO, TROZO);</span>
+        }
+<span class="nc" id="L98">        return bytes;</span>
+    }
+
+    /**
+     * Los ObjStm guardan varios objetos comprimidos juntos. Cada uno se descomprime y sus objetos
+     * se añaden al final del texto con la forma normal &quot;N 0 obj ... endobj&quot;.
+     * Si un bloque no se puede descomprimir, se salta: el resto del PDF se sigue leyendo.
+     */
+    private static String agregarObjetosComprimidos(String pdf) {
+<span class="fc" id="L107">        StringBuilder extra = new StringBuilder();</span>
+<span class="fc" id="L108">        Matcher m = OBJETO_CON_DATOS.matcher(pdf);</span>
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        while (m.find()) {</span>
+<span class="fc" id="L110">            String dic = m.group(2);</span>
+<span class="pc bpc" id="L111" title="3 of 4 branches missed.">            if (!dic.contains(&quot;/ObjStm&quot;) || !dic.contains(&quot;/FlateDecode&quot;)) continue;</span>
+<span class="nc" id="L112">            int fin = pdf.indexOf(&quot;endstream&quot;, m.end());</span>
+<span class="nc" id="L113">            Matcher n = Pattern.compile(&quot;/N\\s+(\\d+)&quot;).matcher(dic);</span>
+<span class="nc" id="L114">            Matcher primero = Pattern.compile(&quot;/First\\s+(\\d+)&quot;).matcher(dic);</span>
+<span class="nc bnc" id="L115" title="All 6 branches missed.">            if (fin &lt; 0 || !n.find() || !primero.find()) continue;</span>
+            try {
+<span class="nc" id="L117">                byte[] comprimido = pdf.substring(m.end(), fin).getBytes(StandardCharsets.ISO_8859_1);</span>
+<span class="nc" id="L118">                String datos = new String(descomprimir(comprimido, MAX_DESCOMPRIMIDO), StandardCharsets.ISO_8859_1);</span>
+<span class="nc" id="L119">                int desde = Integer.parseInt(primero.group(1));</span>
+                // Cabecera: &quot;número posición número posición ...&quot; y luego los objetos uno detrás de otro
+<span class="nc" id="L121">                String[] cabecera = datos.substring(0, Math.min(desde, datos.length())).trim().split(&quot;\\s+&quot;);</span>
+<span class="nc" id="L122">                int cantidad = Math.min(Integer.parseInt(n.group(1)), cabecera.length / 2);</span>
+<span class="nc bnc" id="L123" title="All 2 branches missed.">                for (int i = 0; i &lt; cantidad; i++) {</span>
+<span class="nc" id="L124">                    int inicio = desde + Integer.parseInt(cabecera[2 * i + 1]);</span>
+<span class="nc bnc" id="L125" title="All 2 branches missed.">                    int finObj = i + 1 &lt; cantidad ? desde + Integer.parseInt(cabecera[2 * i + 3]) : datos.length();</span>
+<span class="nc" id="L126">                    extra.append('\n').append(cabecera[2 * i]).append(&quot; 0 obj &quot;)</span>
+<span class="nc" id="L127">                         .append(datos, inicio, Math.min(finObj, datos.length())).append(&quot; endobj&quot;);</span>
+                }
+<span class="nc" id="L129">            } catch (IOException | RuntimeException e) {</span>
+                // bloque dañado o con un formato que no conocemos: lo saltamos
+<span class="nc" id="L131">            }</span>
+<span class="nc" id="L132">        }</span>
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">        return extra.isEmpty() ? pdf : pdf + extra;</span>
+    }
+
+    /**
+     * Busca en &quot;donde&quot; una referencia &quot;/Clave N G R&quot; y devuelve el texto del objeto &quot;N G obj ... endobj&quot;
+     * del PDF, o null si no aparece. Ejemplo: /Info 5 0 R -&gt; el diccionario con autor, programa, fechas.
+     */
+    private static String buscarObjetoReferido(String pdf, String donde, String clave) {
+<span class="fc" id="L141">        Matcher ref = Pattern.compile(&quot;/&quot; + clave + &quot;\\s+(\\d+)\\s+(\\d+)\\s+R&quot;).matcher(donde);</span>
+<span class="fc" id="L142">        String numero = null, generacion = null;</span>
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        while (ref.find()) {               // nos quedamos con el último: si el PDF se editó, es el más nuevo</span>
+<span class="fc" id="L144">            numero = ref.group(1);</span>
+<span class="fc" id="L145">            generacion = ref.group(2);</span>
+        }
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (numero == null) return null;</span>
+
+<span class="fc" id="L149">        Matcher obj = Pattern.compile(&quot;(?&lt;!\\d)&quot; + numero + &quot;\\s+&quot; + generacion + &quot;\\s+obj&quot;).matcher(pdf);</span>
+<span class="fc" id="L150">        int inicio = -1;</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">        while (obj.find()) inicio = obj.end();</span>
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">        if (inicio &lt; 0) return null;</span>
+
+<span class="fc" id="L154">        int fin = pdf.indexOf(&quot;endobj&quot;, inicio);</span>
+<span class="pc bpc" id="L155" title="1 of 2 branches missed.">        return fin &lt; 0 ? null : pdf.substring(inicio, fin);</span>
+    }
+
+    /** Devuelve el texto de una clave del diccionario, por ejemplo /Author (Ana) -&gt; &quot;Ana&quot;. */
+    private static String leerValor(String diccionario, String clave) {
+<span class="fc" id="L160">        Matcher m = Pattern.compile(&quot;/&quot; + clave + &quot;(?![A-Za-z])\\s*([(&lt;])&quot;).matcher(diccionario);</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        if (!m.find()) return null;</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        return m.group(1).equals(&quot;(&quot;)</span>
+<span class="fc" id="L163">                ? decodificar(leerTextoEntreParentesis(diccionario, m.end()))</span>
+<span class="fc" id="L164">                : decodificar(leerTextoHexadecimal(diccionario, m.end()));</span>
+    }
+
+    /** Texto escrito como (Hola \(mundo\)): respeta paréntesis anidados y los escapes con \. */
+    private static String leerTextoEntreParentesis(String s, int desde) {
+<span class="fc" id="L169">        StringBuilder texto = new StringBuilder();</span>
+<span class="fc" id="L170">        int profundidad = 1;</span>
+<span class="pc bpc" id="L171" title="1 of 2 branches missed.">        for (int i = desde; i &lt; s.length(); i++) {</span>
+<span class="fc" id="L172">            char c = s.charAt(i);</span>
+<span class="pc bpc" id="L173" title="3 of 4 branches missed.">            if (c == '\\' &amp;&amp; i + 1 &lt; s.length()) {</span>
+<span class="nc" id="L174">                char sig = s.charAt(++i);</span>
+<span class="nc bnc" id="L175" title="All 7 branches missed.">                switch (sig) {</span>
+<span class="nc" id="L176">                    case 'n' -&gt; texto.append('\n');</span>
+<span class="nc" id="L177">                    case 'r' -&gt; texto.append('\r');</span>
+<span class="nc" id="L178">                    case 't' -&gt; texto.append('\t');</span>
+<span class="nc" id="L179">                    case 'b' -&gt; texto.append('\b');</span>
+<span class="nc" id="L180">                    case 'f' -&gt; texto.append('\f');</span>
+<span class="nc" id="L181">                    case '\r', '\n' -&gt; { }                       // salto de línea partido: se ignora</span>
+                    default -&gt; {
+<span class="nc bnc" id="L183" title="All 4 branches missed.">                        if (sig &gt;= '0' &amp;&amp; sig &lt;= '7') {          // \101 = carácter en octal</span>
+<span class="nc" id="L184">                            int fin = i;</span>
+<span class="nc bnc" id="L185" title="All 8 branches missed.">                            while (fin &lt; i + 3 &amp;&amp; fin &lt; s.length() &amp;&amp; s.charAt(fin) &gt;= '0' &amp;&amp; s.charAt(fin) &lt;= '7') fin++;</span>
+<span class="nc" id="L186">                            texto.append((char) Integer.parseInt(s.substring(i, fin), 8));</span>
+<span class="nc" id="L187">                            i = fin - 1;</span>
+<span class="nc" id="L188">                        } else {</span>
+<span class="nc" id="L189">                            texto.append(sig);                   // \( \) \\ -&gt; el carácter tal cual</span>
+                        }
+                    }
+                }
+<span class="pc bpc" id="L193" title="1 of 2 branches missed.">            } else if (c == '(') {</span>
+<span class="nc" id="L194">                profundidad++;</span>
+<span class="nc" id="L195">                texto.append(c);</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">            } else if (c == ')') {</span>
+<span class="pc bpc" id="L197" title="1 of 2 branches missed.">                if (--profundidad == 0) break;</span>
+<span class="nc" id="L198">                texto.append(c);</span>
+            } else {
+<span class="fc" id="L200">                texto.append(c);</span>
+            }
+        }
+<span class="fc" id="L203">        return texto.toString();</span>
+    }
+
+    /** Texto escrito en hexadecimal: &lt;48 6F 6C 61&gt; -&gt; &quot;Hola&quot;. */
+    private static String leerTextoHexadecimal(String s, int desde) {
+<span class="fc" id="L208">        int fin = s.indexOf('&gt;', desde);</span>
+<span class="pc bpc" id="L209" title="1 of 2 branches missed.">        String hex = s.substring(desde, fin &lt; 0 ? s.length() : fin).replaceAll(&quot;\\s&quot;, &quot;&quot;);</span>
+<span class="pc bpc" id="L210" title="1 of 2 branches missed.">        if (hex.length() % 2 == 1) hex += &quot;0&quot;;</span>
+<span class="fc" id="L211">        StringBuilder texto = new StringBuilder();</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        for (int i = 0; i &lt; hex.length(); i += 2) {</span>
+<span class="fc" id="L213">            texto.append((char) Integer.parseInt(hex.substring(i, i + 2), 16));</span>
+        }
+<span class="fc" id="L215">        return texto.toString();</span>
+    }
+
+    /** Los textos con tildes suelen venir en UTF-16 (empiezan con FE FF); los demás, en una codificación parecida a Latin-1. */
+    private static String decodificar(String crudo) {
+<span class="fc" id="L220">        byte[] b = crudo.getBytes(StandardCharsets.ISO_8859_1);</span>
+<span class="pc bpc" id="L221" title="2 of 6 branches missed.">        if (b.length &gt;= 2 &amp;&amp; (b[0] &amp; 0xFF) == 0xFE &amp;&amp; (b[1] &amp; 0xFF) == 0xFF) {</span>
+<span class="fc" id="L222">            return new String(b, 2, b.length - 2, StandardCharsets.UTF_16BE);</span>
+        }
+<span class="pc bpc" id="L224" title="6 of 8 branches missed.">        if (b.length &gt;= 3 &amp;&amp; (b[0] &amp; 0xFF) == 0xEF &amp;&amp; (b[1] &amp; 0xFF) == 0xBB &amp;&amp; (b[2] &amp; 0xFF) == 0xBF) {</span>
+<span class="nc" id="L225">            return new String(b, 3, b.length - 3, StandardCharsets.UTF_8);</span>
+        }
+<span class="fc" id="L227">        return crudo;</span>
+    }
+
+    /** D:20231105143000+01'00'  -&gt;  2023-11-05 14:30:00 */
+    private static String formatearFecha(String valor) {
+<span class="pc bpc" id="L232" title="1 of 2 branches missed.">        String s = valor.startsWith(&quot;D:&quot;) ? valor.substring(2) : valor;</span>
+<span class="pc bpc" id="L233" title="2 of 4 branches missed.">        if (s.length() &lt; 8 || !s.substring(0, 8).chars().allMatch(Character::isDigit)) return valor;</span>
+<span class="fc" id="L234">        String fecha = s.substring(0, 4) + &quot;-&quot; + s.substring(4, 6) + &quot;-&quot; + s.substring(6, 8);</span>
+<span class="pc bpc" id="L235" title="2 of 4 branches missed.">        if (s.length() &gt;= 14 &amp;&amp; s.substring(8, 14).chars().allMatch(Character::isDigit)) {</span>
+<span class="fc" id="L236">            fecha += &quot; &quot; + s.substring(8, 10) + &quot;:&quot; + s.substring(10, 12) + &quot;:&quot; + s.substring(12, 14);</span>
+        }
+<span class="fc" id="L238">        return fecha;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>
