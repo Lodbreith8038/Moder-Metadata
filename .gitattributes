@@ -2,3 +2,5 @@
 *.sql text eol=lf
 *.md text eol=lf
 *.properties.example text eol=lf
+mvnw text eol=lf
+*.cmd text eol=crlf

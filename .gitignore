@@ -1,5 +1,5 @@
 # Java y Maven
-/target/
+target/
 /out/
 /build/
 *.class
@@ -10,7 +10,8 @@
 *.iws
 *.ipr
 
-# Configuracion privada de cada desarrollador
+# Configuracion privada de cada desarrollador (contraseñas de la base)
+.env
 /config/db.properties
 
 # SQL Server: no subir archivos fisicos ni respaldos
@@ -34,3 +35,10 @@ Thumbs.db
 # ExifTool descargado localmente (solo referencia, no se sube)
 exiftool-*/
 exiftool-*.zip
+
+# Archivos de prueba locales (no se suben)
+/pruebas/
+
+# Guías personales de estudio (no se suben)
+/guia-personal/
+/GUIA_OFFLINE_MANANA.md

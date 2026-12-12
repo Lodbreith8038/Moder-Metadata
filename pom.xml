@@ -4,21 +4,155 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>org.example</groupId>
-    <artifactId>metadata</artifactId>
+    <!-- Proyecto padre: no tiene código. Junta los módulos y fija lo que todos comparten -->
+    <groupId>org.proyecto</groupId>
+    <artifactId>moder-metadata</artifactId>
     <version>1.0-SNAPSHOT</version>
-    <dependencies>
-        <!-- Controlador de SQL Server -->
-        <dependency>
-            <groupId>com.microsoft.sqlserver</groupId>
-            <artifactId>mssql-jdbc</artifactId>
-            <version>13.6.0.jre11</version>
-        </dependency>
-    </dependencies>
+    <packaging>pom</packaging>
+
+    <!-- Cada módulo es un subproyecto con su propio pom.xml. Maven los compila en el orden de sus dependencias -->
+    <modules>
+        <module>plugin-api</module>
+        <module>domain</module>
+        <module>adaptive-core</module>
+        <module>plugins-java</module>
+        <module>plugins-scala</module>
+        <module>persistence</module>
+        <module>launcher</module>
+    </modules>
+
     <properties>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <!-- La consigna fija Java 21 LTS: "release" impide usar por error cosas de versiones más nuevas -->
+        <maven.compiler.release>21</maven.compiler.release>
+        <!-- La consigna fija Scala 3.3 LTS con una versión exacta -->
+        <scala.version>3.3.7</scala.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <!-- Las versiones se escriben una sola vez aquí; cada módulo declara solo lo que usa, sin versión -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.proyecto</groupId>
+                <artifactId>plugin-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.proyecto</groupId>
+                <artifactId>domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Los archivos de ejemplo de las pruebas (domain los comparte con los demás módulos) -->
+            <dependency>
+                <groupId>org.proyecto</groupId>
+                <artifactId>domain</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
+            </dependency>
+            <dependency>
+                <groupId>org.proyecto</groupId>
+                <artifactId>adaptive-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.proyecto</groupId>
+                <artifactId>plugins-java</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.proyecto</groupId>
+                <artifactId>plugins-scala</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.proyecto</groupId>
+                <artifactId>persistence</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Controlador de SQL Server -->
+            <dependency>
+                <groupId>com.microsoft.sqlserver</groupId>
+                <artifactId>mssql-jdbc</artifactId>
+                <version>13.6.0.jre11</version>
+            </dependency>
+            <!-- Leer la configuración en JSON (Java no trae lector de JSON) -->
+            <dependency>
+                <groupId>com.google.code.gson</groupId>
+                <artifactId>gson</artifactId>
+                <version>2.12.1</version>
+            </dependency>
+            <!-- Biblioteca básica de Scala: la necesita la estrategia escrita en Scala -->
+            <dependency>
+                <groupId>org.scala-lang</groupId>
+                <artifactId>scala3-library_3</artifactId>
+                <version>${scala.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <!-- Pruebas automáticas (JUnit 5) en todos los módulos. Solo se usa al probar, no va en el programa -->
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.11.4</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- Configuración de plugins que solo usan algunos módulos -->
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>3.5.0</version>
+                </plugin>
+                <!-- Compila Scala (solo lo usa plugins-scala) -->
+                <plugin>
+                    <groupId>net.alchim31.maven</groupId>
+                    <artifactId>scala-maven-plugin</artifactId>
+                    <version>4.9.2</version>
+                    <configuration>
+                        <scalaVersion>${scala.version}</scalaVersion>
+                        <args>
+                            <!-- Mismo bytecode que Java: clases para Java 21 -->
+                            <arg>-release</arg>
+                            <arg>21</arg>
+                        </args>
+                    </configuration>
+                </plugin>
+                <!-- Abre el programa con "./mvnw -pl launcher exec:java" (solo lo usa launcher) -->
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>exec-maven-plugin</artifactId>
+                    <version>3.5.0</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
+        <plugins>
+            <!-- Ejecuta las pruebas JUnit 5 en "test" y "verify" -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
+            <!-- Mide qué parte del código recorren las pruebas. El informe que junta todos los módulos lo hace launcher -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.12</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>
